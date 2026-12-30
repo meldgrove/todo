@@ -29,6 +29,7 @@
     <string name="delete_text">It is deleted on all your devices.</string>
     <string name="cancel">Cancel</string>
     <string name="pick_date">Pick a date</string>
+    <string name="type_date">fri, 15 jan, in 3 days</string>
     <string name="ok">OK</string>
     <string name="undo">Undo</string>
     <string name="task_done">Task done</string>

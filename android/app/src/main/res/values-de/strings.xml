@@ -28,6 +28,7 @@
     <string name="delete_text">Sie wird auf allen deinen Geräten gelöscht.</string>
     <string name="cancel">Abbrechen</string>
     <string name="pick_date">Datum wählen</string>
+    <string name="type_date">Fr, 15. Jan, in 3 Tagen</string>
     <string name="ok">OK</string>
     <string name="undo">Rückgängig</string>
     <string name="task_done">Aufgabe erledigt</string>

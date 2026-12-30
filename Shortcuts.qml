@@ -48,7 +48,8 @@ FocusScope {
       { keys: ["", ""], text: "Week before or after" },
       { keys: ["PgUp", "PgDn"], text: "Month before or after" },
       { keys: ["Enter"], text: "Pick the highlighted day" },
-      { keys: ["1", "2", "3"], text: "Today, Tomorrow, Next Mon" },
+      { keys: ["fri"], text: "Type a date: 15 jan, in 3 days, Enter" },
+      { keys: ["1", "2", "3"], text: "Today, Tomorrow, Next Mon, then Enter" },
       { keys: ["4", "5", "6"], text: "In a week, In a month, No date" },
       { keys: ["Esc"], text: "Close without changing" }
     ] },

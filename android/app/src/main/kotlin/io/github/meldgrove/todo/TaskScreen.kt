@@ -11,10 +11,12 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDefaults
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -43,6 +45,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -153,6 +156,9 @@ fun TaskScreen(app: TodoApp, task: Task, today: LocalDate, onBack: () -> Unit) {
     }
 }
 
+/** A day as the calendar counts it. */
+private fun millis(day: LocalDate) = day.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+
 /** The due date, with the usual days at hand and a calendar for the others. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -176,16 +182,40 @@ fun DueButton(due: LocalDate?, today: LocalDate, enabled: Boolean = true, onPick
         }
     }
     if (calendar) {
-        val state = rememberDatePickerState((due ?: today).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli())
+        val state = rememberDatePickerState(millis(due ?: today))
+        var typed by rememberSaveable { mutableStateOf("") }
+        // The day selected before, or by typing.
+        var shown by rememberSaveable { mutableStateOf(state.selectedDateMillis) }
+        // The calendar has no other years.
+        fun meant() = parseDate(typed, today)?.takeIf { it.year in DatePickerDefaults.YearRange }
+        fun pick() {
+            calendar = false
+            state.selectedDateMillis?.let { onPick(Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate()) }
+        }
+        // A tapped day replaces the typed one.
+        LaunchedEffect(state.selectedDateMillis) { if (state.selectedDateMillis != shown) typed = "" }
         DatePickerDialog(
             onDismissRequest = { calendar = false },
-            confirmButton = {
-                TextButton(onClick = {
-                    calendar = false
-                    state.selectedDateMillis?.let { onPick(Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate()) }
-                }) { Text(stringResource(R.string.ok)) }
-            },
+            confirmButton = { TextButton(::pick) { Text(stringResource(R.string.ok)) } },
             dismissButton = { TextButton(onClick = { calendar = false }) { Text(stringResource(R.string.cancel)) } },
-        ) { DatePicker(state) }
+        ) {
+            // The calendar shows the day a typed date means.
+            DatePicker(state, title = {
+                TextField(
+                    typed,
+                    { text ->
+                        typed = text
+                        meant()?.let {
+                            shown = millis(it)
+                            state.selectedDateMillis = shown
+                            state.displayedMonthMillis = millis(it.withDayOfMonth(1))
+                        }
+                    },
+                    Modifier.fillMaxWidth().padding(8.dp), singleLine = true, colors = plainField(), textStyle = MaterialTheme.typography.bodyLarge,
+                    placeholder = { Text(stringResource(R.string.type_date)) },
+                    keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Done), keyboardActions = KeyboardActions { if (typed.isBlank() || meant() != null) pick() },
+                )
+            })
+        }
     }
 }

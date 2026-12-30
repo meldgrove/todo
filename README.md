@@ -44,7 +44,7 @@ omarchy plugin remove simonmcschubert.todo
 | `Enter` | Adds the typed task. Pick a date with **Due** (`Ctrl+D`) and a star (`Ctrl+F`) first to give it those. |
 | `Tab` | Adds a description to the new task. `Enter` starts a new line there, `Ctrl+Enter` adds the task. |
 | `Up` / `Down` | Selects a task in the list. `Enter` with nothing typed opens it. Typing or `Esc` unselects it. |
-| `Ctrl+D` | Due date of the selected task, or of the typed task when none is selected. In the date picker, the arrow keys move the highlighted day, `PgUp` / `PgDn` the month, `Enter` picks it, and `1` to `6` pick Today, Tomorrow, Next Mon, In a week, In a month, and No date. |
+| `Ctrl+D` | Due date of the selected task, or of the typed task when none is selected. In the date picker, [type a date](#typed-dates) or move the highlighted day with the arrow keys and the month with `PgUp` / `PgDn`; `Enter` picks it. `1` to `6` and `Enter` pick Today, Tomorrow, Next Mon, In a week, In a month, and No date. |
 | `Ctrl+F` | Stars or unstars the selected task, or the typed task when none is selected. |
 | `Ctrl+Enter` | Finishes the selected or opened task and selects the next one. Under Done, it opens the task again. |
 | `Alt+1` / `Alt+2` / `Alt+3` | Focus / To do / Done, in the window. |
@@ -70,6 +70,17 @@ the drop-down that does not belong in Focus goes to To do.
 
 To do is sorted into Starred, Overdue, Today, Tomorrow, Upcoming, and No date.
 The calendar's first weekday follows Omarchy's language setting.
+
+### Typed dates
+
+The date picker, the calendar on Android, and `todo --due` understand dates in
+English and German, also shortened:
+
+- `tomorrow`, `fri`, `next week`; `morgen`, `Freitag`, `nächste Woche`
+- `in 3 days`, `2w`, `3 months`; `in 3 Tagen`, `2 Wochen`
+- `15 jan`, `jan 15 2028`, `15th`; `15. Januar`, `15.1.`, `15.1.2028`, `15.`
+
+Without a year or month, it is the next such day.
 
 From a terminal or script:
 
