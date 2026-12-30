@@ -1,22 +1,58 @@
 #!/bin/bash
-# Prints a demo task file with due dates relative to today.
+# Prints a demo task file with areas, projects, and dates relative to today.
 set -euo pipefail
 d() { date -d "$1" +%F; }
-ms() { echo $(( $(date -d "$1" +%s) * 1000 )); }
 jq -n \
-  --arg overdue "$(d '-3 days')" --arg today "$(d today)" --arg tomorrow "$(d '+1 day')" \
-  --arg soon "$(d '+4 days')" --arg later "$(d '+20 days')" \
-  --argjson c1 "$(ms '-5 days')" --argjson c2 "$(ms '-2 days')" --argjson c3 "$(ms '-1 day')" \
-  --argjson done1 "$(ms '-1 hour')" --argjson done2 "$(ms '-1 day')" '
-{ version: 2, tasks: [
-  { id: "demo1", text: "Renew passport", due: $soon, starred: true, createdAt: $c1, doneAt: null },
-  { id: "demo2", text: "Send invoice to client", due: $overdue, starred: false, createdAt: $c1, doneAt: null },
-  { id: "demo3", text: "Call the dentist", due: $today, starred: false, createdAt: $c2, doneAt: null },
-  { id: "demo4", text: "Back up the laptop before the BIOS update",
-    description: "Home and ~/.config to the USB disk.\nTry a restore before flashing.",
-    due: $tomorrow, starred: false, createdAt: $c2, doneAt: null },
-  { id: "demo5", text: "Review the release notes", due: $later, starred: false, createdAt: $c3, doneAt: null },
-  { id: "demo6", text: "Read the Hyprland changelog", due: null, starred: false, createdAt: $c3, doneAt: null },
-  { id: "demo7", text: "Water the plants", due: $today, starred: false, createdAt: $c2, doneAt: $done1 },
-  { id: "demo8", text: "Book train tickets", due: null, starred: true, createdAt: $c1, doneAt: $done2 }
-]}'
+  --arg late "$(d '-3 days')" --arg today "$(d today)" --arg tomorrow "$(d '+1 day')" --arg in2 "$(d '+2 days')" \
+  --arg in4 "$(d '+4 days')" --arg in6 "$(d '+6 days')" --arg in20 "$(d '+20 days')" --arg in50 "$(d '+50 days')" \
+  --argjson week "$(($(date -d '-7 days' +%s) * 1000))" \
+  --argjson done1 "$(($(date -d '-1 hour' +%s) * 1000))" --argjson done2 "$(($(date -d '-1 day' +%s) * 1000))" '
+{ version: 5, tasks: ([
+  { id: "trip", kind: "project", text: "Norway trip", due: $in50,
+    description: "Two weeks by train and **ferry**, tents only for the islands.\n\n- [Night trains](https://example.org/trains)\n- Ask about the bikes" },
+  { id: "home", kind: "area", text: "Home" },
+  { id: "hallway", kind: "project", parent: "home", text: "Repaint the hallway", due: $today },
+  { id: "work", kind: "area", text: "Work" },
+  { id: "website", kind: "project", parent: "work", text: "New website" },
+  { id: "workshop", kind: "project", parent: "work", text: "Workshop", due: $late },
+  { id: "book", kind: "heading", parent: "trip", text: "To book" },
+  { id: "pack", kind: "heading", parent: "trip", text: "Packing" },
+  { id: "after", kind: "heading", parent: "trip", text: "Afterwards" },
+
+  { id: "passport", parent: "home", text: "Renew passport", due: $in4, starred: true,
+    checklist: { a: "x1024 Take a photo", b: "-2048 Book the appointment", c: "-3072 Find the old passport" } },
+  { id: "invoice", parent: "work", text: "Send invoice to client", due: $late },
+  { id: "dentist", text: "Call the dentist", due: $today },
+  { id: "plants", parent: "home", text: "Water the plants", start: $today, repeat: "1w" },
+  { id: "slides", parent: "workshop", text: "Finish the slides", start: $today, due: $in2 },
+
+  { id: "laptop", text: "Back up the laptop before the BIOS update", due: $tomorrow,
+    description: "Home and ~/.config to the USB disk.\nTry a restore before flashing." },
+  { id: "library", parent: "home", text: "Return the library books", due: $in2 },
+  { id: "ferry", parent: "book", text: "Book the ferry", start: $in4 },
+  { id: "room", parent: "workshop", text: "Print the handouts", start: $in6 },
+  { id: "notes", parent: "work", text: "Review the release notes", due: $in20 },
+
+  { id: "bike", text: "Ask about the bike", description: "Is it still for sale?" },
+  { id: "photos", text: "Idea: photo book for the grandparents" },
+  { id: "changelog", text: "Read the Hyprland changelog" },
+
+  { id: "routes", parent: "trip", text: "Compare hiking routes" },
+  { id: "cabin", parent: "book", text: "Reserve the cabin" },
+  { id: "boots", parent: "pack", text: "Wax the boots" },
+  { id: "stove", parent: "pack", text: "Test the stove" },
+  { id: "lamp", parent: "home", text: "Find a new desk lamp" },
+  { id: "colors", parent: "hallway", text: "Choose the colors" },
+  { id: "brushes", parent: "hallway", text: "Buy brushes and tape" },
+  { id: "texts", parent: "website", text: "Rewrite the front page" },
+
+  { id: "bread", text: "Learn to bake bread", start: "someday" },
+  { id: "sail", text: "Learn to sail", start: "someday" },
+  { id: "shed", parent: "home", text: "Build a shed", start: "someday" },
+
+  { id: "bottle", parent: "trip", text: "Buy a gas bottle", doneAt: $done1 },
+  { id: "walls", parent: "hallway", text: "Fill the holes", doneAt: $done1 },
+  { id: "logo", parent: "website", text: "Pick a logo", doneAt: $done2 },
+  { id: "domain", parent: "website", text: "Register the domain", doneAt: $done2 },
+  { id: "tickets", text: "Book train tickets", starred: true, doneAt: $done2 }
+] | to_entries | map({ createdAt: ($week + .key * 60000) } + .value)) }'

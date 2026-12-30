@@ -69,7 +69,9 @@ fi
 
 # Virtual input devices that stay connected. Short-lived ones (one per wtype
 # or wlrctl call) come and go before clients notice them, and input is lost.
-setsid wtype -s 86400000 >/dev/null 2>&1 &
+# wtype sleeps for at most 71 minutes (32 bits of microseconds), so again and
+# again.
+setsid bash -c 'while wtype -s 4000000; do :; done' >/dev/null 2>&1 &
 setsid pointer /tmp/pointer.fifo "$WIDTH" "$HEIGHT" >/tmp/pointer.log 2>&1 &
 wait_for "test -p /tmp/pointer.fifo"
 
