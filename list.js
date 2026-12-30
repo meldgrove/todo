@@ -75,9 +75,8 @@
 //   fold          id: the arrow of an area in the sidebar
 //   shortcuts     the keyboard shortcuts button
 //   open          id: a click on a row
-//   drop          id, to: a row dragged to this place among the other rows
-//   dropPlace     id, to: a project dragged among the areas and projects
-//                 shown in the sidebar
+//   drop          list, shown, id: a row dragged to another place in the list
+//                 shown or in Places.SIDEBAR, and let go (Places.drop)
 //   pickDate      field: "start", "due", or "repeat", id: its button ("" the
 //                 typed task's)
 //   picked        date: the date picker's choice
@@ -259,71 +258,17 @@ function noPlace(task) {
 
 // ---- order by hand ----------------------------------------------------------------
 
-// How the rows can be ordered: "focus", "order", or "" for not at all.
-function orderedBy(shown, tasks) {
-  var list = shownList(shown.list, tasks)
-  if (shown.searching) return ""
-  if (list === "focus") return "focus"
-  if (isView(list)) return list === "inbox" || list === "someday" ? "order" : ""
-  return placeAt(tasks, list).doneAt === null ? "order" : ""
+// Whether the rows shown can be moved.
+function movable(shown, tasks) {
+  return !shown.searching && Places.ordered(tasks, shownList(shown.list, tasks))
 }
 
-// Where the row with this id lands when it is put before the others' row at
-// to: { to, before, after, parent }, to being the nearest place it may have.
-// A project stays among the projects of its area. A task may go under every
-// heading, which then is its parent; undefined keeps the one it has.
-function slot(rows, id, to, list) {
-  var from = rows.findIndex(function(r) { return r.key === id })
-  var kind = rows[from].task.kind
-  var others = rows.filter(function(r) { return r.key !== id })
-  var alike = function(r) { return !!r && r.kind === "task" && r.task.kind === kind }
-  var passes = function(r) { return alike(r) || (!!r && r.kind === "heading" && kind === null) }
-  var low = from
-  var high = from
-  while (passes(others[low - 1])) low--
-  while (passes(others[high])) high++
-  to = Math.max(low, Math.min(to, high))
-  var parent = isView(list) ? undefined : list
-  for (var i = to - 1; i >= 0 && parent !== undefined; i--)
-    if (others[i].kind === "heading") {
-      parent = others[i].key
-      break
-    }
-  return {
-    to: to,
-    before: alike(others[to - 1]) ? others[to - 1].key : null,
-    after: alike(others[to]) ? others[to].key : null,
-    parent: parent
-  }
-}
-
-// The same for a project among the sidebar's areas and projects
-// (sidebarPlaces, Places.places): below an area it is in that area.
-function placeSlot(places, id, to) {
-  var others = places.filter(function(p) { return p.task.id !== id })
-  to = Math.max(0, Math.min(to, others.length))
-  var project = function(p) { return p && p.task.kind === "project" ? p.task.id : null }
-  var parent = null
-  for (var i = to - 1; i >= 0 && parent === null; i--) if (others[i].task.kind === "area") parent = others[i].task.id
-  return { to: to, before: project(others[to - 1]), after: project(others[to]), parent: parent }
-}
-
-// Where an area, project, or heading goes with Move up (-1) or Move down (1),
-// or null at the end.
-function placeStep(tasks, id, delta) {
-  var t = Tasks.findTask(tasks, id)
-  if (t.kind === "project") {
-    var places = Places.places(tasks)
-    var to = places.findIndex(function(p) { return p.task.id === id }) + delta
-    return to < 0 || to >= places.length ? null : placeSlot(places, id, to)
-  }
-  var ids = Places.byId(tasks)
-  var parent = Places.parentOf(ids, t)
-  var all = Places.ofKind(tasks, t.kind).filter(function(o) { return Places.parentOf(ids, o) === parent })
-  var next = all.indexOf(t) + delta
-  if (next < 0 || next >= all.length) return null
-  var others = all.filter(function(o) { return o !== t })
-  return { before: others[next - 1] ? others[next - 1].id : null, after: others[next] ? others[next].id : null, parent: undefined }
+// The list that Move up and Move down in the menu of an area, project, or
+// heading act on.
+function listAround(tasks, t) {
+  if (t.kind !== "heading") return Places.SIDEBAR
+  var project = Places.parentOf(Places.byId(tasks), t)
+  return project ? project.id : ""
 }
 
 // ---- the chooser --------------------------------------------------------------------
@@ -399,8 +344,9 @@ function menu(id, state, tasks) {
     if (Places.places(tasks).some(function(p) { return p.task.parent === id && p.inArea }))
       add("fold", state.folded.indexOf(id) >= 0 ? "Unfold" : "Fold up", "fold")
   }
-  if (t.doneAt === null && placeStep(tasks, id, -1)) add("up", "Move up", "up")
-  if (t.doneAt === null && placeStep(tasks, id, 1)) add("down", "Move down", "down")
+  var around = listAround(tasks, t)
+  if (Places.stepped(tasks, around, id, -1)) add("up", "Move up", "up")
+  if (Places.stepped(tasks, around, id, 1)) add("down", "Move down", "down")
   if (t.kind === "project") {
     if (t.doneAt === null) add("finish", "Finish", "finish")
     else add("reopen", "Open again", "reopen")
@@ -484,10 +430,7 @@ function handle(r, event, ctx) {
   case "open":
     open(r, event.id, ctx)
     return true
-  case "drop": return drop(r, event.id, event.to, ctx)
-  case "dropPlace":
-    var place = placeSlot(sidebarPlaces(ctx.store.tasks, s.folded, s.list), event.id, event.to)
-    return ctx.store.move(event.id, place.before, place.after, place.parent)
+  case "drop": return drop(r, event.list, event.shown, event.id, ctx)
   case "pickDate":
     pickDate(r, event.field, event.id, ctx)
     return true
@@ -746,34 +689,19 @@ function select(r, delta, selected, ctx) {
 }
 
 function moveRow(r, selected, delta, ctx) {
-  if (selected.kind === "heading") {
-    act(r, delta < 0 ? "up" : "down", selected.id, ctx)
-    return
-  }
-  var from = ctx.rows.findIndex(function(row) { return row.key === selected.id })
-  if (from >= 0) drop(r, selected.id, from + delta, ctx)
+  var list = r.state.list
+  if (!movable(shownBy(r.state, ctx), ctx.store.tasks)) return
+  var shown = Places.stepped(ctx.store.tasks, list, selected.id, delta, ctx.store.today)
+  if (shown) drop(r, list, shown, selected.id, ctx)
 }
 
 function shownBy(state, ctx) {
   return { surface: ctx.surface, list: state.list, searching: state.searching, query: ctx.query }
 }
 
-// Where a row dragged in the rows shown belongs in the rows there are now:
-// below the same row, or the next one above that is still there.
-function dropIndex(shown, now, key) {
-  var rest = now.filter(function(k) { return k !== key })
-  for (var i = shown.indexOf(key) - 1; i >= 0; i--) if (rest.indexOf(shown[i]) >= 0) return rest.indexOf(shown[i]) + 1
-  return 0
-}
-
-function drop(r, id, to, ctx) {
-  var by = orderedBy(shownBy(r.state, ctx), ctx.store.tasks)
-  var from = ctx.rows.findIndex(function(row) { return row.key === id })
-  if (by === "" || from < 0) return false
-  var place = slot(ctx.rows, id, to, r.state.list)
-  if (place.to === from) return false
-  if (!(by === "focus" ? ctx.store.moveInFocus(id, place.to) : ctx.store.move(id, place.before, place.after, place.parent))) return false
-  r.effects.reveal = id
+function drop(r, list, shown, id, ctx) {
+  if (!ctx.store.drop(list, shown, id)) return false
+  if (list === r.state.list) r.effects.reveal = id
   return true
 }
 
@@ -950,8 +878,9 @@ function act(r, action, id, ctx) {
     return true
   case "up":
   case "down":
-    var place = placeStep(tasks, id, action === "up" ? -1 : 1)
-    if (!place || !ctx.store.move(id, place.before, place.after, place.parent)) return false
+    var around = listAround(tasks, t)
+    var shown = Places.stepped(tasks, around, id, action === "up" ? -1 : 1, ctx.store.today)
+    if (!shown || !ctx.store.drop(around, shown, id)) return false
     if (id === s.selectedId) r.effects.reveal = id
     return true
   case "reopen": return ctx.store.setDone(id, false)

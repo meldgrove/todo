@@ -195,11 +195,8 @@ Item {
   function moveItem(id, item, index) { return run("moveItem", function() { return commit(Tasks.moveItem(tasks, id, item, index)) }) }
   function remove(id) { return run("remove", function() { return commit(Places.remove(tasks, id)) }) }
   function clearDone() { return run("clearDone", function() { return commit(Places.clearDone(tasks)) }) }
-  // before, after: the ids of its new neighbours, or null. parent: as in places.js.
-  function move(id, before, after, parent) {
-    return run("move", function() { return commit(Places.move(tasks, id, before, after, Date.now(), parent)) })
-  }
-  function moveInFocus(id, index) { return run("moveInFocus", function() { return commit(Places.moveInFocus(tasks, id, index, today)) }) }
+  // list, shown: as in places.js.
+  function drop(list, shown, id) { return run("drop", function() { return commit(Places.drop(tasks, list, shown, id, today, Date.now())) }) }
   function setParent(id, parent) { return run("setParent", function() { return commit(Places.setParent(tasks, id, parent, Date.now())) }) }
   function finishProject(id) { return run("finishProject", function() { return commit(Places.finishProject(tasks, id, Date.now())) }) }
 

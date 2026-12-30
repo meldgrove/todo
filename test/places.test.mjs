@@ -164,3 +164,53 @@ test("a day at the end of a title is offered", () => {
   assert.deepEqual(at("Learn to bake someday"), { text: "Learn to bake", day: "someday" })
   for (const text of ["friday", "Buy 2 l milk", "Was sagt er so", "Chapter 12", "", "Buy milk"]) assert.equal(at(text), null, text)
 })
+
+const sidebar = (tasks) => plain(P.places(tasks)).map((p) => (p.inArea ? "- " : "") + p.task.id)
+const drop = (tasks, list, shown, id) => P.drop(tasks, list, shown, id, TODAY, NOW + 1000)
+
+test("a dragged row goes below the same row when the list changed meanwhile", () => {
+  const three = [task("a"), task("b"), task("c")]
+  const shown = ["a", "c", "b"]
+  assert.deepEqual(ids(drop(three, "inbox", shown, "c"), "inbox"), ["a", "c", "b"])
+  // Another device added one, deleted the one above, or deleted the dragged one.
+  const added = [task("x", { createdAt: 1 }), ...three]
+  assert.deepEqual(ids(drop(added, "inbox", shown, "c"), "inbox"), ["x", "a", "c", "b"])
+  assert.deepEqual(ids(drop(three.slice(1), "inbox", shown, "c"), "inbox"), ["c", "b"])
+  assert.equal(drop(three, "inbox", ["a", "b", "c"], "c"), three)
+  assert.equal(drop(three, "inbox", shown, "gone"), three)
+
+  const starred = three.map((t) => ({ ...t, starred: true }))
+  assert.deepEqual(ids(drop([...starred, task("x", { starred: true, createdAt: 1 })], "focus", shown, "c"), "focus"), ["x", "a", "c", "b"])
+})
+
+test("a project dragged in the sidebar stays below the same row when another device changed them", () => {
+  const places = [project("a"), project("b"), project("c"), area("home"), project("attic", { parent: "home" })]
+  const shown = ["a", "c", "b", "home", "attic"]
+  assert.deepEqual(sidebar(drop(places, "sidebar", shown, "c")), ["a", "c", "b", "home", "- attic"])
+  assert.deepEqual(sidebar(drop([project("x", { createdAt: 1 }), ...places], "sidebar", shown, "c")), ["x", "a", "c", "b", "home", "- attic"])
+  assert.deepEqual(sidebar(drop(T.update(places, "a", { doneAt: NOW }), "sidebar", shown, "c")), ["c", "b", "home", "- attic"])
+})
+
+test("a project dropped below a folded area goes after the projects it hides", () => {
+  const places = [project("trip"), area("home"), project("attic", { parent: "home" }), project("shed", { parent: "home" }), area("work")]
+  assert.deepEqual(sidebar(drop(places, "sidebar", ["home", "trip", "work"], "trip")), ["home", "- attic", "- shed", "- trip", "work"])
+  assert.deepEqual(sidebar(drop(places, "sidebar", ["home", "trip", "attic", "shed", "work"], "trip")), ["home", "- trip", "- attic", "- shed", "work"])
+})
+
+test("one step up or down passes only what the row may change places with", () => {
+  const tasks = [project("trip"), task("a", { parent: "trip" }), heading("pack", "trip"), task("b", { parent: "pack" }), heading("later", "trip"),
+    area("home"), project("attic", { parent: "home" }), task("lamp", { parent: "home" })]
+  const step = (list, id, delta) => plain(P.stepped(tasks, list, id, delta, TODAY))
+  assert.deepEqual(step("trip", "a", 1), ["pack", "a", "b", "later"])
+  assert.equal(get(drop(tasks, "trip", step("trip", "a", 1), "a"), "a").parent, "pack")
+  assert.deepEqual(step("trip", "pack", 1), ["later", "pack"])
+  assert.equal(step("trip", "pack", -1), null)
+  assert.deepEqual([step("home", "lamp", -1), step("home", "attic", 1), step("upcoming", "a", 1), step("gone", "a", 1)], [null, null, null, null])
+  assert.deepEqual(step("sidebar", "trip", 1), ["home", "trip", "attic"])
+})
+
+test("a project that is done keeps its order", () => {
+  const tasks = [project("trip", { doneAt: NOW }), task("a", { parent: "trip" }), task("b", { parent: "trip" })]
+  assert.equal(P.ordered(tasks, "trip"), false)
+  assert.equal(drop(tasks, "trip", ["b", "a"], "b"), tasks)
+})

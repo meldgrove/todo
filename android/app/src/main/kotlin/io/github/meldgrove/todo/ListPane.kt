@@ -89,27 +89,8 @@ fun entries(places: Places, view: String, today: LocalDate): List<Entry> = place
     if (section.key == view && at == 0) rows else listOf(Entry.Title(section)) + rows
 }
 
-/** Whether tasks in this list are in an order made by hand. */
-private fun canReorder(view: String) = when (View.of(view)) {
-    View.UPCOMING, View.ANYTIME, View.DONE -> false
-    else -> true
-}
-
-/** A dragged row was let go at this place of the rows shown. The list may have changed since: it goes below the same row, or the next above that is still there. */
-internal fun dropped(tasks: List<Task>, view: String, shown: List<Entry>, from: Int, today: LocalDate): List<Task> {
-    val id = shown[from].key
-    val places = Places(tasks)
-    val (own, others) = entries(places, view, today).partition { it.key == id }
-    if (own.isEmpty()) return tasks
-    val at = shown.take(from).asReversed().firstNotNullOfOrNull { above -> others.indexOfFirst { it.key == above.key }.takeIf { it >= 0 } }?.plus(1) ?: 0
-    val order = others.take(at) + own + others.drop(at)
-    if (view == View.FOCUS.key) return tasks.moveInFocus(id, at, today)
-    fun neighbour(n: Int) = (order.getOrNull(n) as? Entry.Row)?.key
-    // In a project, the heading above it is what it is in then.
-    val heading = order.take(at).filterIsInstance<Entry.Title>().lastOrNull()?.section?.place
-    val to = if (places[view]?.kind == Kind.PROJECT) To(heading ?: view) else null
-    return tasks.move(id, neighbour(at - 1), neighbour(at + 1), System.currentTimeMillis(), to)
-}
+/** The ids of these rows, also of headings. */
+private fun List<Entry>.ids() = map { (it as? Entry.Title)?.section?.place ?: it.key }
 
 /** The list, with its title. */
 @Composable
@@ -178,7 +159,7 @@ fun ListPane(app: TodoApp, home: Home, places: Places, today: LocalDate, error: 
                             onDrag = { by ->
                                 if (reorder.dragged != task.id) {
                                     moved += by
-                                    if (abs(moved) > 12 && canReorder(view)) {
+                                    if (abs(moved) > 12 && places.ordered(view)) {
                                         home.unselect()
                                         reorder.start(task.id, shown)
                                         reorder.drag(moved)
@@ -191,7 +172,7 @@ fun ListPane(app: TodoApp, home: Home, places: Places, today: LocalDate, error: 
                             },
                             onDrop = {
                                 moved = 0f
-                                scope.launch { reorder.drop(shown) { order, at -> app.edit { dropped(it, view, order, at, today) } } }
+                                scope.launch { reorder.drop(shown) { order, at -> app.edit { it.drop(view, order.ids(), order[at].key, today, System.currentTimeMillis()) } } }
                             },
                         )
                     }
@@ -227,13 +208,18 @@ private fun EntryRow(app: TodoApp, home: Home, places: Places, today: LocalDate,
     else Swipe(R.string.today, R.drawable.ic_focus, MaterialTheme.colorScheme.primary, leaves = view != null) { home.plan(listOf(id), today.toString()) }
     val pick = Swipe(R.string.pick_day, R.drawable.ic_upcoming, LocalPalette.current.sand) { home.sheet = Sheet.Day(listOf(id)) }
     val swipes = task.open && task.kind == null && !home.selecting && home.open == null && !lifted
-    val reorders = canReorder(home.view) && !home.selecting
+    val reorders = places.ordered(home.view) && !home.selecting
+    // What a drag does, for those who can't drag.
+    fun step(by: Int) {
+        val rows = places.stepped(home.view, id, by, today) ?: return
+        app.edit { it.drop(home.view, rows, id, today, System.currentTimeMillis()) }
+    }
     val actions = if (!task.open) emptyList() else listOfNotNull(
         Triple(plan.label, task.kind == null, plan.act),
         Triple(R.string.pick_day, task.kind == null, pick.act),
         Triple(R.string.select, task.kind == null) { home.toggle(id) },
-        Triple(R.string.move_up, reorders) { app.edit { it.step(home.view, id, -1, today) } },
-        Triple(R.string.move_down, reorders) { app.edit { it.step(home.view, id, 1, today) } },
+        Triple(R.string.move_up, reorders) { step(-1) },
+        Triple(R.string.move_down, reorders) { step(1) },
     ).filter { it.second }.map { (label, _, act) ->
         CustomAccessibilityAction(stringResource(label)) {
             act()
@@ -255,17 +241,6 @@ private fun EntryRow(app: TodoApp, home: Home, places: Places, today: LocalDate,
             }
         }
     }
-}
-
-/** Moves a task up or down by one, also past a heading: what a drag does, for those who can't drag. */
-private fun List<Task>.step(view: String, id: String, by: Int, today: LocalDate): List<Task> {
-    val places = Places(this)
-    val order = entries(places, view, today).toMutableList()
-    val from = order.indexOfFirst { it.key == id }
-    val other = order.getOrNull(from + by) ?: return this
-    if (other is Entry.Title && other.section.place == null) return this
-    order.add(from + by, order.removeAt(from))
-    return dropped(this, view, order, from + by, today)
 }
 
 // ---- titles ---------------------------------------------------------------------

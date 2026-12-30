@@ -92,17 +92,7 @@ fun Sidebar(app: TodoApp, home: Home, drawer: Drawer, places: Places, today: Loc
     ScrollWhileDragging(reorder)
     LaunchedEffect(drawer.under) { if (drawer.under != null) haptic.performHapticFeedback(HapticFeedbackType.SegmentTick) }
 
-    /** A project was let go at this place: it is in the area above it. */
-    fun drop(order: List<SidebarPlace>, at: Int) {
-        val id = order[at].task.id
-        val area = order.take(at).lastOrNull { it.task.kind == Kind.AREA }?.task?.id
-        // Between the projects of that area, also those that are folded up.
-        val before = order.getOrNull(at - 1)?.task?.let { above ->
-            if (above.kind == Kind.PROJECT) above.id else places.sidebar.lastOrNull { it.task.id != id && places.parentOf(it.task)?.id == above.id && above.id in folded.areas }?.task?.id
-        }
-        val after = order.getOrNull(at + 1)?.task?.takeIf { it.kind == Kind.PROJECT }?.id
-        app.edit { it.move(id, before, after, System.currentTimeMillis(), To(area)) }
-    }
+    fun drop(order: List<SidebarPlace>, at: Int) = app.edit { it.drop(SIDEBAR, order.map { row -> row.task.id }, order[at].task.id, today, System.currentTimeMillis()) }
 
     Column(Modifier.fillMaxHeight().systemBarsPadding().padding(horizontal = 10.dp)) {
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), list, verticalArrangement = Arrangement.Bottom) {

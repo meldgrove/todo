@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import qs.Commons
+import "places.js" as Places
 import "list.js" as List
 
 // The rows of the list shown, or of what a search found, with the
@@ -16,7 +17,7 @@ Flickable {
   // What an empty list says.
   property string emptyText: ""
 
-  readonly property bool movable: view.store !== null && List.orderedBy(view.shown, view.store.tasks) !== ""
+  readonly property bool movable: view.store !== null && List.movable(view.shown, view.store.tasks)
   readonly property var byKey: {
     var out = {}
     rows.forEach(function(r) { out[r.key] = r })
@@ -73,18 +74,16 @@ Flickable {
     var below = items.itemAt(from + 1)
     var to = above && y < above.y + above.height / 2 ? from - 1 : below && y > below.y + below.height / 2 ? from + 1 : from
     if (to === from) return
-    var shown = keys.map(function(k) { return list.byKey[k] })
-    // Changed elsewhere meanwhile.
-    if (shown.indexOf(undefined) >= 0) return
-    if (List.slot(shown, draggedKey, to, view.list).to === to) model.move(from, to, 1)
+    var row = byKey[draggedKey]
+    var other = byKey[keys[to]]
+    // Either may be gone, changed elsewhere meanwhile.
+    if (row && other && other.kind !== "header" && Places.mayPass(row.task, other.task)) model.move(from, to, 1)
   }
 
   function drop() {
     var key = draggedKey
-    // The list may have changed elsewhere since the drag began.
-    var to = List.dropIndex(model.keys(), rows.map(function(r) { return r.key }), key)
     draggedKey = ""
-    if (!view.send({ type: "drop", id: key, to: to })) arrange()
+    if (!view.send({ type: "drop", list: view.list, shown: model.keys(), id: key })) arrange()
   }
 
   // Near an edge, the list scrolls along.
