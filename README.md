@@ -57,9 +57,8 @@ omarchy plugin remove simonmcschubert.todo
 
 ![Keyboard shortcuts](docs/shortcuts.png)
 
-- Click a task to open it, then click its title to change it or write in its
-  description: plain text, as many lines as you like. Changes save as you
-  type. `Esc` or **Back** returns to the list, which shows titles only. The
+- Click a task to open it, then click its title or [description](#descriptions)
+  to change it. Changes save as you type. `Esc` or **Back** returns to the list, which shows titles only. The
   task stays selected, so `Ctrl+S`, `Ctrl+D`, `Ctrl+R`, `Ctrl+F`, and
   `Ctrl+Enter` act on it. The buttons at the top of an opened task set its
   dates and how often it repeats.
@@ -96,6 +95,20 @@ and loses its due date and star. A due date, a star, or another start date
 brings it back.
 
 ![Someday at the bottom of To do](docs/someday.png)
+
+### Descriptions
+
+A description can be as long as you like (up to 10,000 characters) and shows
+[Markdown](https://commonmark.org/help/) formatted: headings, **bold**,
+*italic*, ~~struck out~~, `code`, lists, quotes, and links, also bare ones. A
+click on a link opens it. A click anywhere else, or `Enter`, shows the text as
+you typed it, to change it; going on to another field formats it again.
+
+![A formatted description](docs/markdown.png)
+
+Every line stays a line, so plain text looks as you wrote it. Images and HTML
+show as typed, and nothing is loaded from the internet. Titles and checklist
+items stay plain.
 
 ### Checklists
 

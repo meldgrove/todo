@@ -2,7 +2,7 @@
 
 The words the code, the tests, and the README use for To Do's parts.
 
-- **Task**: one to-do: a one-line title (`text`), a plain-text description,
+- **Task**: one to-do: a one-line title (`text`), a description (Markdown),
   an optional start date and due date (local days), a star, and when it was
   done (`doneAt`). A done task keeps its dates and star.
 - **Start date**: the day a task is meant to begin. Until then it is not in
@@ -10,6 +10,8 @@ The words the code, the tests, and the README use for To Do's parts.
   dates, which sorts the task into To do's sections.
 - **Someday**: a start date without a day (`start` is `"someday"`), for a task
   with neither a star nor a due date. It has its own section in To do.
+- **Formatted**: how a description shows while nobody edits it. `markdown.js`
+  and `Markdown.kt` say what counts as Markdown.
 - **Checklist**: the **items** inside a task (`checklist`), each with a text,
   a place, and a tick. An item is one text, stored under its id: `x2048 Buy
   milk`, with `-` in place of `x` while it is open.

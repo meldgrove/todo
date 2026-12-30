@@ -6,7 +6,7 @@
 // Stored file (version 4):
 //   { "version": 4, "tasks": [ { "id", "text", "description", "start", "due", "starred", "createdAt", "doneAt" } ],
 //     "sync": the state of sync (sync.js), once it has been turned on }
-// text is one line. description is plain text over any number of lines, ""
+// text is one line. description is Markdown over any number of lines, ""
 // when there is none. start and due are local calendar days "YYYY-MM-DD" or
 // null; createdAt and doneAt are epoch milliseconds, doneAt null while the
 // task is open. Versions 1 to 3 are the same with fewer fields; they are read

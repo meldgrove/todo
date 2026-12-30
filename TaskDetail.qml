@@ -7,7 +7,7 @@ import qs.Ui as Ui
 import "tasks.js" as Tasks
 
 // One task opened from the list: its dates, how often it repeats, and its
-// title, checklist, and plain-text description, all edited in place. Changes
+// title, checklist, and description, all edited in place. Changes
 // save shortly after typing stops and when a field loses focus. An emptied
 // title is not saved; it comes back on leaving the field.
 FocusScope {
@@ -47,7 +47,7 @@ FocusScope {
 
   implicitHeight: layout.implicitHeight
 
-  // Shows the task with this id, with the cursor at the start of its description.
+  // Shows the task with this id. An empty description has the cursor.
   function show(id) {
     save()
     forgetTyping()
@@ -55,12 +55,12 @@ FocusScope {
     titleField.text = task ? task.text : ""
     descriptionField.text = task ? task.description : ""
     remember()
-    descriptionField.cursorPosition = 0
-    descriptionField.forceActiveFocus()
+    descriptionField.editing = false
+    descriptionField.focusText()
   }
 
   function focusDescription() {
-    descriptionField.forceActiveFocus()
+    descriptionField.focusText()
   }
 
   // Also what waits for its field to be left.
@@ -105,7 +105,7 @@ FocusScope {
   function refresh() {
     if (!task) return
     if (!titleEdited && (!titleField.activeFocus || task.text !== storedTitle)) follow(titleField, task.text)
-    if (!descriptionEdited && (!descriptionField.activeFocus || task.description !== storedDescription))
+    if (!descriptionEdited && (!descriptionField.typing || task.description !== storedDescription))
       follow(descriptionField, task.description)
     remember()
   }
@@ -204,8 +204,8 @@ FocusScope {
       font.bold: true
       font.strikeout: detail.done
       Keys.forwardTo: [detail.shortcutTarget]
-      Keys.onReturnPressed: descriptionField.forceActiveFocus()
-      Keys.onEnterPressed: descriptionField.forceActiveFocus()
+      Keys.onReturnPressed: descriptionField.focusText()
+      Keys.onEnterPressed: descriptionField.focusText()
       Keys.onTabPressed: checklist.focusAdd()
       onTextChanged: if (activeFocus) {
         detail.titleEdited = true
@@ -240,31 +240,27 @@ FocusScope {
       fontFamily: detail.fontFamily
       shortcutTarget: detail.shortcutTarget
       onLeftUp: titleField.forceActiveFocus()
-      onLeftDown: descriptionField.forceActiveFocus()
+      onLeftDown: descriptionField.focusText()
       onTyped: saveTimer.restart()
     }
 
-    ScrollView {
+    Description {
+      id: descriptionField
       Layout.fillWidth: true
       Layout.fillHeight: true
-      Layout.preferredHeight: Math.max(Style.space(180), descriptionField.implicitHeight)
+      Layout.preferredHeight: Math.max(Style.space(180), implicitHeight)
       Layout.minimumHeight: Style.space(80)
-
-      TextBox {
-        id: descriptionField
-        placeholderText: "Add a description"
-        maximumLength: Tasks.MAX_DESCRIPTION_LENGTH
-        foreground: detail.foreground
-        accent: detail.accent
-        font.family: detail.fontFamily
-        Keys.forwardTo: [detail.shortcutTarget]
-        Keys.onBacktabPressed: checklist.focusAdd()
-        onTextChanged: if (activeFocus) {
-          detail.descriptionEdited = true
-          saveTimer.restart()
-        }
-        onActiveFocusChanged: if (!activeFocus) detail.leaveField()
+      foreground: detail.foreground
+      background: detail.background
+      accent: detail.accent
+      fontFamily: detail.fontFamily
+      shortcutTarget: detail.shortcutTarget
+      onLeftUp: checklist.focusAdd()
+      onTyped: {
+        detail.descriptionEdited = true
+        saveTimer.restart()
       }
+      onTypingEnded: detail.leaveField()
     }
   }
 }

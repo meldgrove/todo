@@ -5,7 +5,7 @@
 import { readFileSync, writeFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import { Box } from "../sync/crypto.mjs"
-import { Sync, Tasks } from "../sync/engine.mjs"
+import { Markdown, Sync, Tasks } from "../sync/engine.mjs"
 
 const FILE = new URL("../test/sync-vectors.json", import.meta.url)
 const START = 1_800_000_000_000
@@ -148,6 +148,15 @@ function ended() {
   ])
 }
 
+function markdown() {
+  const pick = random(11)
+  const parts = ["*", "**", "***", "_", "__", "~~", "`", "``", "```", "\\", "[", "](", ")", "(", "https://x.org", "http://y.org/a_b", "mailto:a@b.org", "javascript:x", "![", "![a](https://x.org/a.png)", "[a](http://x.org)", " #", " ## ", "<", ">", "# ", "## ", "- ", "1. ", "[x] ", "> ", "---",
+    " ", " ", " ", "\n", "\n", "\t", "  ", ".", "!", "a", "b", "word", "Ünï", "🎉", "“", "\u00a0", "\u2028", "7"]
+  const texts = ["# Title #\n- a\n  - [ ] b\n    12) c\n> q\n***\n~~~ js\n*x*\n~~\n~~~~\n**a *b*** [c](https://x.org/(d)) (https://y.org)."]
+  for (let i = 0; i < 400; i++) texts.push([...Array(1 + pick(14))].map(() => parts[pick(parts.length)]).join(""))
+  return texts.map((text) => [text, Markdown.parse(text)])
+}
+
 const good = { v: 1, id: "t1", createdAt: START, fields: Object.fromEntries(
   [["text", "Task"], ["description", ""], ["due", null], ["starred", false], ["doneAt", null]].map(([f, v]) => [f, [v, `${START}-0000-aaaaaaaa`]])) }
 const field = (name, value) => ({ ...good, fields: { ...good.fields, [name]: value } })
@@ -288,6 +297,7 @@ export function vectors(blobs) {
     repeats: repeats(),
     checklists: checklists(),
     turns: turns(),
+    markdown: markdown(),
     files: files(),
     crypto: { key: LIST_KEY, check: box.check, ids: ["t1", "demo5", "A_-z"].map((id) => [id, box.hubId(id)]), blobs },
     stories: [...[1, 2, 3, 4, 5, 6, 7, 8].map(story), ended()]

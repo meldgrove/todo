@@ -187,7 +187,7 @@ private fun AddItem(task: String, first: Boolean, count: Int, modifier: Modifier
 private fun ItemField(text: String, onType: (String) -> Unit, modifier: Modifier, done: Boolean = false, placeholder: String = "") {
     val colors = MaterialTheme.colorScheme
     BasicTextField(
-        text, onType, modifier.padding(vertical = 12.dp),
+        text, onType, modifier.tabMovesOn().padding(vertical = 12.dp),
         textStyle = MaterialTheme.typography.bodyLarge.copy(
             color = if (done) colors.onSurfaceVariant else colors.onSurface, textDecoration = if (done) TextDecoration.LineThrough else null,
         ),
