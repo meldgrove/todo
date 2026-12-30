@@ -1,6 +1,10 @@
 // Unit tests for tasksfile.js. Run: node --test test/*.test.mjs
 import { test } from "node:test"
 import assert from "node:assert/strict"
+import { mkdtempSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { Files } from "../sync/files.mjs"
 import { Sync as S, Tasks as T, TasksFile as F } from "../sync/engine.mjs"
 
 const plain = (value) => JSON.parse(JSON.stringify(value))
@@ -37,12 +41,47 @@ test("a change is stamped and waits to be sent once the device syncs", () => {
   assert.equal(before.tasks[0].starred, false)
 })
 
+test("the todo command stamps a new task not before it was made", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "todo-"))
+  try {
+    const files = new Files(directory)
+    await files.update((content) => F.receive(content, { event: "joined", device: "aaaaaaaa" }))
+    const { tasks: [task], sync } = await files.edit((tasks) => {
+      const start = Date.now()
+      while (Date.now() < start + 3);
+      return T.addTask(tasks, { text: "New" }, Date.now(), 0.5)
+    })
+    assert.ok(Number(sync.stamps[task.id].text.slice(0, 13)) >= task.createdAt)
+  } finally {
+    rmSync(directory, { recursive: true })
+  }
+})
+
+test("the changes to repeats, items, and done tasks reach the task", () => {
+  let content = one()
+  const id = content.tasks[0].id
+  const change = (name, ...args) => { content = F.change(content, name, args, at(1)) }
+  const items = () => plain(T.itemsOf(content.tasks[0]).map((i) => [i.text, i.done]))
+  change("setRepeat", id, null)
+  assert.equal(content.tasks[0].repeat, null)
+  change("addItems", id, "Milk\nBread\nEggs")
+  const [milk, bread, eggs] = T.itemsOf(content.tasks[0]).map((i) => i.id)
+  change("editItem", id, milk, "Oat milk")
+  change("tickItem", id, bread, true)
+  change("moveItem", id, bread, 0)
+  change("removeItem", id, eggs)
+  assert.deepEqual(items(), [["Bread", true], ["Oat milk", false]])
+  change("setDone", id, true)
+  change("clearDone")
+  assert.equal(content.tasks.length, 0)
+})
+
 test("nothing changed: the same content", () => {
   const content = synced()
   const id = content.tasks[0].id
   assert.equal(F.change(content, "edit", [id, null, null], at()), content)
   assert.equal(F.change(content, "remove", ["gone"], at()), content)
-  assert.equal(F.edit(content, (tasks) => tasks, NOW), content)
+  assert.equal(F.edit(content, content.tasks, NOW), content)
   assert.equal(F.receive(content, { event: "ready" }), content)
   const connected = F.receive(content, { event: "welcome", epoch: "hub", device: "aaaaaaaa" })
   assert.equal(F.receive(connected, { event: "welcome", epoch: "hub", device: "aaaaaaaa" }), connected)

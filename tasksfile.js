@@ -10,7 +10,7 @@
 //
 // content: { tasks, sync }. sync is the state of sync (sync.js), or null while
 // it has never been turned on. No content is ever changed: each function
-// returns a new one, or the same one when nothing changed.
+// returns a new one, or the same one when both stay the same objects.
 
 // { content, error }: error says why the text can't be read, else "". Nobody
 // may write over a file that can't be read.
@@ -27,9 +27,9 @@ function write(content) {
 
 // ---- changes a person makes -----------------------------------------------------
 
-// change(tasks, sync) returns the new tasks, or the same list.
-function edit(content, change, now) {
-  var tasks = change(content.tasks, content.sync)
+// tasks: the list after the change. now: not before the change was made, else a
+// new task could count as newer than what is changed in it later.
+function edit(content, tasks, now) {
   if (tasks === content.tasks) return content
   return { tasks: tasks, sync: content.sync ? Sync.changed(content.tasks, tasks, content.sync, now) : null }
 }
@@ -68,7 +68,7 @@ var CHANGES = {
 
 // The content after the change with this name; args: what follows at above.
 function change(content, name, args, at) {
-  return edit(content, function() { return CHANGES[name].apply(null, [content, at].concat(args)) }, at.now)
+  return edit(content, CHANGES[name].apply(null, [content, at].concat(args)), at.now)
 }
 
 // ---- changes from outside ---------------------------------------------------------

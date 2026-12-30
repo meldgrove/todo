@@ -80,7 +80,7 @@ export class Files {
 
   // A change made by a person on this device: change(tasks, sync).
   edit(change) {
-    return this.update((content) => TasksFile.edit(content, change, Date.now()))
+    return this.update((content) => TasksFile.edit(content, change(content.tasks, content.sync), Date.now()))
   }
 
   async lock() {
