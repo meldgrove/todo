@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import "tasks.js" as Tasks
+import "sync.js" as Sync
 
 // Loads and saves the task list. The drop-down and the window share one store.
 Item {
@@ -17,10 +18,18 @@ Item {
   property var reports: null
 
   property var tasks: []
+  // The state of sync (sync.js), or null while it has never been turned on.
+  property var sync: null
   property bool ready: false
+  // Whether a tasks file (or none) has been read without an error.
+  property bool loaded: false
   property string error: ""
   property string today: Tasks.dateKey(new Date())
   property string lastText: ""
+
+  // The tasks or the state of sync changed here: SyncClient may have
+  // something to send.
+  signal changedHere()
 
   readonly property var focusRows: Tasks.rows(Tasks.focusSections(tasks, today))
   readonly property var openRows: Tasks.rows(Tasks.openSections(tasks, today))
@@ -38,9 +47,24 @@ Item {
       fail("unreadable-file", "Can't read " + filePath + " (" + result.error + "). Changes are not saved until the file is fixed or moved away.", result.error)
       return
     }
+    var state = result.sync ? Sync.readState(result.sync, result.tasks) : null
+    if (result.sync && !state) {
+      fail("unreadable-file", "Can't read " + filePath + " (sync state is not valid). Changes are not saved until the file is fixed or moved away.", "sync state")
+      return
+    }
+    var first = !loaded
+    loaded = true
     error = ""
-    lastText = text
-    tasks = result.tasks
+    if (first || !sync) {
+      lastText = text
+      tasks = result.tasks
+      sync = state
+      return
+    }
+    // The file changed outside To Do: take over what is newer in it.
+    var adopted = Sync.adopt(tasks, sync, { tasks: result.tasks, sync: state }, Date.now())
+    save(adopted.tasks, adopted.sync)
+    changedHere()
   }
 
   // Shows the error and reports it. kind groups the reports.
@@ -61,11 +85,28 @@ Item {
 
   function commit(next) {
     if (!ready || error !== "" || next === tasks) return false
-    var text = Tasks.serialize(next)
-    lastText = text
-    tasks = next
-    file.setText(text)
+    save(next, sync ? Sync.changed(tasks, next, sync, Date.now()) : null)
+    changedHere()
     return true
+  }
+
+  function save(nextTasks, nextSync) {
+    var text = Tasks.serialize(nextTasks, nextSync)
+    lastText = text
+    if (nextTasks !== tasks) tasks = nextTasks
+    sync = nextSync
+    file.setText(text)
+  }
+
+  // Changes that sync makes: change({ tasks, sync }) returns the new ones.
+  // Returns whether they were saved.
+  function syncStep(action, change) {
+    return run(action, function() {
+      if (!ready || error !== "") return false
+      var next = change({ tasks: tasks, sync: sync })
+      if (next.tasks !== tasks || next.sync !== sync) save(next.tasks, next.sync)
+      return true
+    })
   }
 
   // Returns the new task's id, or "" when nothing was added.

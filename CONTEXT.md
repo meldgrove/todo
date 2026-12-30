@@ -23,3 +23,16 @@ The words the code, the tests, and the README use for To Do's parts.
 - **List rules**: `list.js`, which decides what keys, clicks, and adding a
   task do to the tab, the selection, and the typed task. `TaskView.qml` sends
   it events and applies the effects it returns.
+- **Hub**: the program in `hub/` that passes encrypted changes between the
+  devices of one person. Everyone runs their own.
+- **Device**: one copy of the list that syncs: the Omarchy app, the `todo`
+  command, or a phone.
+- **Stamp**: when and on which device a field was last changed. The latest
+  stamp wins.
+- **Record**: what devices exchange about one task: its fields with their
+  stamps, or that it was deleted.
+- **List key**: the secret all devices share and the hub never gets. Records
+  are encrypted with it.
+- **Setup key**: the hub's password. It adds the first device.
+- **Link**: adds one more device, once, within 10 minutes. Holds a code for
+  the hub and the list key; also shown as a QR code.

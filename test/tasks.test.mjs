@@ -71,12 +71,12 @@ test("month grid starts on the chosen first day of the week", () => {
 })
 
 test("parseStore accepts an empty file and refuses what it cannot read", () => {
-  assert.deepEqual(plain(T.parseStore("")), { ok: true, tasks: [], error: "" })
+  assert.deepEqual(plain(T.parseStore("")), { ok: true, tasks: [], sync: null, error: "" })
   assert.equal(T.parseStore("{oops").ok, false)
   assert.equal(T.parseStore("[]").ok, false)
   assert.equal(T.parseStore('{"version":3,"tasks":[]}').ok, false)
   assert.equal(T.parseStore('{"version":1,"tasks":{}}').ok, false)
-  assert.equal(T.parseStore('{"version":3,"tasks":[]}').error, "unsupported format version 3")
+  assert.equal(T.parseStore('{"version":4,"tasks":[]}').error, "unsupported format version 4")
   // Errors are sent in error reports, so file content stays out of them.
   assert.equal(T.parseStore('{"version":{"text":"Private task"},"tasks":[]}').error, "unsupported format version")
 })

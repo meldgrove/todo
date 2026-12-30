@@ -1,0 +1,187 @@
+// The hub as Cloudflare would run it (wrangler dev), with the devices' own
+// code. Run in hub/: npm test
+import { after, before, test } from "node:test"
+import assert from "node:assert/strict"
+import { spawn, execFile } from "node:child_process"
+import { mkdtempSync, readFileSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { promisify } from "node:util"
+import { Tasks } from "../../sync/engine.mjs"
+import { Device, syncOnce } from "../../sync/device.mjs"
+import { Files } from "../../sync/files.mjs"
+import * as Hub from "../../sync/hub.mjs"
+import { Sync } from "../../sync/engine.mjs"
+
+const PORT = 20_000 + Math.floor(Math.random() * 20_000)
+const HUB = `http://localhost:${PORT}`
+const SETUP_KEY = "setup-key-for-the-tests"
+const work = mkdtempSync(join(tmpdir(), "todo-hub-"))
+let server
+
+before(async () => {
+  server = spawn("npx", ["wrangler", "dev", "--port", String(PORT), "--persist-to", join(work, "state"), "--var", `SETUP_KEY:${SETUP_KEY}`],
+    { cwd: new URL("..", import.meta.url), stdio: "ignore", detached: true, env: { ...process.env, WRANGLER_SEND_METRICS: "false", CI: "1" } })
+  for (let i = 0; i < 100; i++) {
+    if (await fetch(HUB).then((r) => r.ok, () => false)) return
+    await new Promise((r) => setTimeout(r, 200))
+  }
+  throw new Error("the hub did not start")
+})
+
+after(() => {
+  process.kill(-server.pid)
+  rmSync(work, { recursive: true, force: true })
+})
+
+let count = 0
+const newFiles = () => new Files(join(work, `device${++count}`))
+
+async function joined(options, files = newFiles()) {
+  const config = await Hub.join({ name: `Device ${count}`, ...options })
+  files.setConfig(config)
+  await files.update(({ tasks }) => ({ tasks, sync: Sync.start(tasks, config.device) }))
+  return files
+}
+
+const add = (files, text) => files.edit((tasks) => Tasks.addTask(tasks, text, "", null, false, Date.now(), Math.random()))
+const titles = (files) => Array.from(files.read().tasks, (t) => t.text).sort()
+const link = async (files) => ({ link: (await Hub.pair(files.config())).link })
+const first = () => joined({ hub: HUB, setupKey: SETUP_KEY, reset: true })
+const api = (path, options = {}) => fetch(`${HUB}/api/${path}`, options)
+
+async function until(check, message) {
+  for (let i = 0; i < 100; i++) {
+    if (check()) return
+    await new Promise((r) => setTimeout(r, 30))
+  }
+  assert.fail(message)
+}
+
+test("only the setup key or an unused link adds a device", async () => {
+  await assert.rejects(joined({ hub: HUB, setupKey: "not-the-setup-key" }), /not right/)
+  const a = await first()
+  const invitation = await link(a)
+  await joined(invitation)
+  await assert.rejects(joined(invitation), /works once/)
+  // The setup key alone: this device would have another list key.
+  await assert.rejects(joined({ hub: HUB, setupKey: SETUP_KEY }), /already has a list/)
+  assert.equal((await Hub.devices(a.config())).length, 2)
+})
+
+test("nothing works without a device's token", async () => {
+  for (const [method, path] of [["GET", "devices"], ["POST", "pairing"], ["GET", "sync"], ["DELETE", "devices/x"], ["POST", "reset"]]) {
+    assert.equal((await api(path, { method })).status, 401, path)
+    assert.equal((await api(path, { method, headers: { authorization: "Bearer aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" } })).status, 401, path)
+  }
+})
+
+test("two lists join, and deletions arrive", async () => {
+  const a = await first()
+  const b = newFiles()
+  await add(b, "On the phone")
+  await add(a, "On the laptop")
+  await syncOnce(a)
+  await joined(await link(a), b)
+  assert.equal(await syncOnce(b), true)
+  assert.equal(await syncOnce(a), true)
+  assert.deepEqual(titles(a), ["On the laptop", "On the phone"])
+  assert.deepEqual(titles(b), titles(a))
+  await b.edit((tasks) => Tasks.removeTask(tasks, tasks.find((t) => t.text === "On the laptop").id))
+  await syncOnce(b)
+  await syncOnce(a)
+  assert.deepEqual(titles(a), ["On the phone"])
+})
+
+test("a change reaches a connected device at once, and the hub can't read it", async () => {
+  const a = await first()
+  const b = await joined(await link(a))
+  const states = []
+  const devices = [new Device(a), new Device(b, { onState: (s) => states.push(s) })]
+  devices.forEach((d) => d.start())
+  await until(() => states.includes("synced"), "never connected")
+  const start = Date.now()
+  await add(a, "Secret plan")
+  await until(() => titles(b).includes("Secret plan"), "never arrived")
+  assert.ok(Date.now() - start < 1500, `took ${Date.now() - start} ms`)
+  await Promise.all(devices.map((d) => d.stop()))
+
+  const socket = new WebSocket(`${HUB.replace("http", "ws")}/api/sync`, { headers: { authorization: `Bearer ${b.config().token}` } })
+  const seen = []
+  socket.onmessage = (e) => seen.push(e.data)
+  socket.onopen = () => socket.send(JSON.stringify({ type: "hello", version: 1, epoch: "", cursor: 0 }))
+  await until(() => seen.some((m) => m.includes('"ready"')), "no answer")
+  socket.close()
+  const [task] = a.read().tasks
+  assert.ok(seen.some((m) => m.includes("blob")))
+  assert.ok(!seen.join().includes("Secret") && !seen.join().includes(task.id))
+})
+
+test("edits of one task made offline on two devices are merged", async () => {
+  const a = await first()
+  await add(a, "Task")
+  await syncOnce(a)
+  const b = await joined(await link(a))
+  await syncOnce(b)
+  const id = a.read().tasks[0].id
+  await a.edit((t) => Tasks.editTask(t, id, "New title", ""))
+  await b.edit((t) => Tasks.setDue(t, id, "2027-01-04"))
+  // Both at once, so one meets the other's record.
+  await Promise.all([syncOnce(a), syncOnce(b)])
+  await syncOnce(a)
+  await syncOnce(b)
+  for (const files of [a, b]) {
+    assert.equal(files.read().tasks[0].text, "New title")
+    assert.equal(files.read().tasks[0].due, "2027-01-04")
+    assert.equal(Sync.pendingCount(files.read().sync), 0)
+  }
+})
+
+test("a removed device is told, keeps its tasks, and stops", async () => {
+  const a = await first()
+  await add(a, "Task")
+  await syncOnce(a)
+  const b = await joined(await link(a))
+  const states = []
+  const device = new Device(b, { onState: (s) => states.push(s) })
+  device.start()
+  await until(() => states.includes("synced"), "never connected")
+  await Hub.removeDevice(a.config(), b.config().device)
+  await until(() => states.includes("refused"), `never told: ${states}`)
+  await device.stop()
+  assert.deepEqual(titles(b), ["Task"])
+  await assert.rejects(syncOnce(b), /removed/)
+})
+
+test("thousands of long tasks sync", async () => {
+  const a = await first()
+  const description = "Zeile äöü 🙂 ".repeat(160)
+  await a.edit(() => Array.from({ length: 3000 }, (_, i) => ({ id: `t${i}`, text: `Task ${i}`, description: i % 3 ? "" : description.trim(), due: null, starred: false, createdAt: 1 + i, doneAt: null })))
+  assert.equal(await syncOnce(a), true)
+  const b = await joined(await link(a))
+  assert.equal(await syncOnce(b), true)
+  assert.equal(b.read().tasks.length, 3000)
+  assert.deepEqual(titles(b), titles(a))
+})
+
+test("the todo command syncs a list", async () => {
+  const run = (directory, args, input = "") => {
+    const child = promisify(execFile)(new URL("../../sync/todo", import.meta.url).pathname, args, { env: { ...process.env, TODO_DIRECTORY: join(work, directory) } })
+    child.child.stdin.end(input)
+    return child.then((r) => r.stdout.trim())
+  }
+  await run("one", ["add", "Before", "sync", "--star"])
+  assert.match(await run("one", ["setup", HUB, "--reset"], `${SETUP_KEY}\n`), /Synced\. 1 open/)
+  const invitation = await run("one", ["pair"])
+  assert.match(await run("two", ["join"], `${invitation}\n`), /Synced\. 1 open/)
+  const id = await run("two", ["add", "Water the plants", "--due", "tomorrow"])
+  await run("one", ["sync"])
+  await run("one", ["done", id])
+  await run("two", ["sync"])
+  assert.match(await run("two", ["list"]), /Starred\n.*Before sync \*$/)
+  assert.match(await run("two", ["list", "--done"]), /x Water the plants/)
+  assert.match(await run("two", ["leave"]), /no longer syncs/)
+  assert.match(await run("one", ["devices"]), /this device/)
+  assert.ok(readFileSync(join(work, "two/tasks.json"), "utf8").includes("Before"))
+  await assert.rejects(run("two", ["done", "nothing"]), /No task nothing/)
+})

@@ -1,0 +1,153 @@
+// Writes test/sync-vectors.json: what tasks.js, sync.js, and sync/crypto.mjs
+// do, for other implementations of the same rules (android/) to be tested
+// against. Run it after changing one of them: node dev/sync-vectors.mjs
+// test/vectors.test.mjs fails while the file is out of date.
+import { readFileSync, writeFileSync } from "node:fs"
+import { fileURLToPath } from "node:url"
+import { Box } from "../sync/crypto.mjs"
+import { Sync, Tasks } from "../sync/engine.mjs"
+
+const FILE = new URL("../test/sync-vectors.json", import.meta.url)
+const START = 1_800_000_000_000
+const LIST_KEY = Buffer.from([...Array(32).keys()]).toString("base64url")
+
+// The same numbers on every run.
+function random(seed) {
+  let state = seed
+  return (n) => {
+    state = (Math.imul(state, 1103515245) + 12345) >>> 0
+    return Math.floor((state / 2 ** 32) * n)
+  }
+}
+
+const plain = (value) => JSON.parse(JSON.stringify(value))
+
+const texts = [
+  "", " ", "Title", "  spaces \t around\n", "two\r\nlines\n\nmore", "nbsp\u00a0inside \u00a0", "\ufeffbom\ufeff", "\u2003em space\u2003",
+  "\u0085next line\u0085", "\u200bzero width\u200b", "a".repeat(999) + "🎉", "a".repeat(998) + "🎉b", "a".repeat(995) + "     bbbbbb",
+  "ä".repeat(1001), "👩‍👩‍👧".repeat(200), "\u001cseparator\u001f", "tab\tin\ttitle", "x\u2028y\u2029"
+]
+const descriptions = [...texts, "line\r\nline\rline\nline", "\n\n  indented\n", "b".repeat(9999) + "🎉", "c".repeat(9990) + "\n".repeat(20) + "d"]
+const dates = ["2027-01-31", "2028-02-29", "2027-02-29", "2027-13-01", "2027-00-10", "2027-1-1", "27-01-01", "0099-01-01", "0100-01-01", "9999-12-31", "2027-01-01 ", "", "today"]
+
+// Lists on a few devices that change, sync, and lose answers, with a hub in
+// between. Every step has its input and the state after it.
+function story(seed) {
+  const pick = random(seed)
+  const steps = []
+  const hub = { seq: 0, records: new Map() }
+  const devices = ["aaaaaaaa", "bbbbbbbb", "cccccccc"].map((name, d) => {
+    let tasks = []
+    for (let i = 0; i < pick(4); i++) {
+      tasks = tasks.concat([{ id: `t${pick(6)}`, text: `Before ${pick(3)}`, description: "", due: null, starred: pick(2) === 1, createdAt: START - pick(5) * 1000, doneAt: pick(4) === 0 ? START - pick(3) * 1000 : null }])
+        .filter((t, n, all) => all.findIndex((o) => o.id === t.id) === n)
+    }
+    const sync = Sync.start(tasks, name)
+    steps.push({ op: "start", device: d, tasks, name, after: { tasks, sync } })
+    return { tasks, sync, drift: (pick(3) - 1) * 60_000 }
+  })
+  const record = (op, d, input, after) => {
+    steps.push(plain({ op, device: d, ...input, after }))
+    devices[d].tasks = after.tasks
+    devices[d].sync = after.sync
+  }
+  let now = START
+  for (let i = 0; i < 28; i++) {
+    now += pick(2000)
+    const d = pick(devices.length)
+    const { tasks, sync, drift } = devices[d]
+    if (pick(2) === 0) {
+      const id = tasks.length > 0 ? tasks[pick(tasks.length)].id : ""
+      const next = [
+        () => [{ id: `n${i}`, text: `New ${i}`, description: "", due: null, starred: false, createdAt: now + drift, doneAt: null }].concat(tasks),
+        () => Tasks.editTask(tasks, id, `Title ${pick(4)}`, `Note ${pick(4)}`),
+        () => Tasks.setDue(tasks, id, `2027-01-0${1 + pick(9)}`),
+        () => Tasks.toggleStar(tasks, id),
+        () => Tasks.setDone(tasks, id, pick(3) > 0, now + drift),
+        () => Tasks.removeTask(tasks, id)
+      ][pick(6)]()
+      record("change", d, { now: now + drift, tasks: next }, { tasks: next, sync: Sync.changed(tasks, next, sync, now + drift) })
+      continue
+    }
+    record("connect", d, { epoch: "hub" }, { tasks, sync: Sync.connected(sync, "hub") })
+    let changes = plain([...hub.records.values()].filter((r) => r.seq > devices[d].sync.cursor).sort((a, b) => a.seq - b.seq))
+    // Sometimes a field of a newer version, a broken record, or one twice.
+    if (changes.length > 0 && pick(4) === 0 && changes[0].record.fields) changes[0].record.fields.color = [["red", 1.5, null, { a: true }][pick(4)], `${now}-0000-zzzzzzzz`]
+    if (pick(6) === 0) changes.push({ seq: hub.seq, record: null })
+    if (changes.length > 0 && pick(6) === 0) changes.push(changes[0])
+    let merged = Sync.merge(devices[d].tasks, devices[d].sync, changes)
+    record("merge", d, { changes }, merged)
+    const out = Sync.outgoing(devices[d].tasks, devices[d].sync, 100)
+    steps.push(plain({ op: "outgoing", device: d, records: [...out].sort((a, b) => (a.id < b.id ? -1 : 1)) }))
+    const acks = []
+    const conflicts = []
+    for (const o of plain(out)) {
+      const have = hub.records.get(o.id)
+      if (have && have.seq !== o.base) conflicts.push(plain(have))
+      else {
+        hub.records.set(o.id, { seq: ++hub.seq, record: o.record })
+        acks.push({ id: o.id, seq: hub.seq, revision: o.revision })
+      }
+    }
+    if (pick(5) === 0) continue // the answer got lost
+    merged = Sync.merge(devices[d].tasks, devices[d].sync, conflicts)
+    record("merge", d, { changes: conflicts }, merged)
+    record("sent", d, { acks }, { tasks: merged.tasks, sync: Sync.sent(merged.tasks, merged.sync, acks) })
+  }
+  return steps
+}
+
+const good = { v: 1, id: "t1", createdAt: START, fields: Object.fromEntries(
+  [["text", "Task"], ["description", ""], ["due", null], ["starred", false], ["doneAt", null]].map(([f, v]) => [f, [v, `${START}-0000-aaaaaaaa`]])) }
+const field = (name, value) => ({ ...good, fields: { ...good.fields, [name]: value } })
+const stamp = `${START}-0000-aaaaaaaa`
+const records = [
+  good, { ...good, v: 2 }, { ...good, id: "" }, { ...good, id: "a b" }, { ...good, id: "x".repeat(65) }, { ...good, createdAt: 0 },
+  { ...good, createdAt: -1 }, { ...good, createdAt: 1.5 }, { ...good, createdAt: "1" }, { ...good, createdAt: 8640000000000001 }, { ...good, createdAt: null },
+  { ...good, fields: [] }, { ...good, fields: {} }, field("text", ["", stamp]), field("text", [" x", stamp]), field("text", ["x".repeat(1001), stamp]),
+  field("text", ["x", "yesterday"]), field("text", ["x"]), field("text", null), field("description", ["a\r\nb", stamp]), field("description", ["a\nb", stamp]),
+  field("due", ["2027-02-30", stamp]), field("due", ["2027-02-28", stamp]), field("starred", ["yes", stamp]), field("starred", [null, stamp]), field("doneAt", [0, stamp]),
+  field("doneAt", [START, stamp]), field("doneAt", [1.5, stamp]), field("color", ["red", stamp]), field("color", ["red", "no"]),
+  { v: 1, id: "t1", deleted: stamp }, { v: 1, id: "t1", deleted: "no" }, { v: 1, id: "t1", deleted: null }, null, [], "t1"
+]
+
+const TODAY = "2027-01-15"
+function views() {
+  const pick = random(7)
+  const tasks = [...Array(60).keys()].map((i) => ({
+    id: `t${i}`, text: `Task ${i}`, description: "", due: pick(4) === 0 ? null : Tasks.addDays(TODAY, pick(12) - 5), starred: pick(5) === 0,
+    createdAt: START + pick(10), doneAt: pick(3) === 0 ? START + i * 1000 : null
+  }))
+  const ids = (sections) => sections.map((s) => ({ key: s.key, tasks: s.tasks.map((t) => t.id) }))
+  return { today: TODAY, tasks, open: ids(Tasks.openSections(tasks, TODAY)), focus: ids(Tasks.focusSections(tasks, TODAY)) }
+}
+
+// blobs: made once, since every encryption uses new random numbers.
+export function vectors(blobs) {
+  const box = new Box(LIST_KEY)
+  return plain({
+    about: "Written by dev/sync-vectors.mjs; do not edit.",
+    titles: texts.map((text) => [text, Tasks.cleanText(text)]),
+    descriptions: descriptions.map((text) => [text, Tasks.cleanDescription(text)]),
+    dates: dates.map((date) => [date, Tasks.isDateKey(date)]),
+    labels: [-400, -7, -2, -1, 0, 1, 2, 6, 7, 30, 400].map((n) => Tasks.addDays(TODAY, n)).map((due) => ({ due, today: TODAY, ...Tasks.dueInfo(due, TODAY) })),
+    stamps: [["", START], [`${START}-0000-aaaaaaaa`, START + 1], [`${START}-0009-aaaaaaaa`, START], [`${START}-ffff-aaaaaaaa`, START - 5]]
+      .map(([clock, now]) => ({ clock, now, device: "bbbbbbbb", next: Sync.nextStamp(clock, now, "bbbbbbbb") })),
+    records: records.map((record) => ({ record, valid: Sync.isRecord(record) })),
+    views: views(),
+    crypto: { key: LIST_KEY, check: box.check, ids: ["t1", "demo5", "A_-z"].map((id) => [id, box.hubId(id)]), blobs },
+    stories: [1, 2, 3, 4].map(story)
+  })
+}
+
+export const stored = () => JSON.parse(readFileSync(FILE, "utf8"))
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  let blobs
+  try { blobs = stored().crypto.blobs } catch {
+    const box = new Box(LIST_KEY)
+    blobs = [good, field("description", ["Grüße 🎉 ".repeat(40).trim(), stamp]), { v: 1, id: "t1", deleted: stamp }]
+      .map((record) => ({ id: box.hubId(record.id), blob: box.seal(record), record }))
+  }
+  writeFileSync(FILE, JSON.stringify(vectors(blobs)) + "\n")
+}

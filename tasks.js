@@ -10,12 +10,18 @@
 // createdAt and doneAt are epoch milliseconds, doneAt null while the task is
 // open. Version 1 is the same without description; it is read and saved as
 // version 2, which older versions refuse instead of dropping descriptions.
+// Version 3 has the state of sync too ("sync", see sync.js). It is only
+// written once sync has been turned on.
 
 var FORMAT_VERSION = 2
-var READABLE_VERSIONS = [1, 2]
+var SYNC_FORMAT_VERSION = 3
+var READABLE_VERSIONS = [1, 2, 3]
 var MAX_TEXT_LENGTH = 1000
 var MAX_DESCRIPTION_LENGTH = 10000
 var MAX_TASKS = 10000
+// Sync joins the lists of several devices, so a file may hold more than can
+// be added on one.
+var MAX_STORED_TASKS = 50000
 
 var WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
 var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
@@ -185,10 +191,12 @@ function normalizeTask(raw) {
   }
 }
 
-// { ok, tasks, error }. An empty file is an empty list. Anything this version
-// cannot read safely is an error, so the caller never overwrites it.
+// { ok, tasks, sync, error }. sync is the stored state of sync, not checked
+// yet (sync.js, readState), or null for a file without it. An empty file is an
+// empty list. Anything this version cannot read safely is an error, so the
+// caller never overwrites it.
 function parseStore(text) {
-  if (typeof text !== "string" || text.trim() === "") return { ok: true, tasks: [], error: "" }
+  if (typeof text !== "string" || text.trim() === "") return { ok: true, tasks: [], sync: null, error: "" }
   var data
   try {
     data = JSON.parse(text)
@@ -204,7 +212,8 @@ function parseStore(text) {
     return { ok: false, tasks: [], error: "unsupported format version" + version }
   }
   if (!Array.isArray(data.tasks)) return { ok: false, tasks: [], error: "tasks is not a list" }
-  if (data.tasks.length > MAX_TASKS) return { ok: false, tasks: [], error: "more than " + MAX_TASKS + " tasks" }
+  if (data.tasks.length > MAX_STORED_TASKS) return { ok: false, tasks: [], error: "more than " + MAX_STORED_TASKS + " tasks" }
+  if (data.version === SYNC_FORMAT_VERSION && !data.sync) return { ok: false, tasks: [], error: "no sync state" }
   // Saving writes back only what was read, so a task that does not read back
   // exactly would be lost or changed: refuse the whole file instead.
   var tasks = []
@@ -218,7 +227,7 @@ function parseStore(text) {
     seen[task.id] = true
     tasks.push(task)
   }
-  return { ok: true, tasks: tasks, error: "" }
+  return { ok: true, tasks: tasks, sync: data.version === SYNC_FORMAT_VERSION ? data.sync : null, error: "" }
 }
 
 // Whether a stored task is exactly what normalizeTask made of it.
@@ -232,8 +241,10 @@ function readsBack(raw, task) {
     && (raw.doneAt === undefined ? null : raw.doneAt) === task.doneAt
 }
 
-function serialize(tasks) {
-  return JSON.stringify({ version: FORMAT_VERSION, tasks: tasks }, null, 2) + "\n"
+// sync: the state of sync, or null while it has never been turned on.
+function serialize(tasks, sync) {
+  return JSON.stringify(sync ? { version: SYNC_FORMAT_VERSION, tasks: tasks, sync: sync }
+                             : { version: FORMAT_VERSION, tasks: tasks }, null, 2) + "\n"
 }
 
 // ---- operations (each returns a new list) -----------------------------------
@@ -317,7 +328,8 @@ function byDueThenCreated(a, b) {
     if (b.due === null) return -1
     return a.due < b.due ? -1 : 1
   }
-  return a.createdAt - b.createdAt
+  // The id last, so every device shows the same order.
+  return a.createdAt - b.createdAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
 }
 
 // Open tasks in sections: Starred first (the priority list), then the rest by

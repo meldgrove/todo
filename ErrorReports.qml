@@ -7,7 +7,7 @@ import "sentry.js" as Sentry
 QtObject {
   id: reports
 
-  readonly property string dsn: "https://3d67047e69cbc44478121e507a9407b8@o4511987937705984.ingest.de.sentry.io/4512433525162064"
+  readonly property string dsn: "https://17b2e7a266351a989c86fc29a124574a@o4511987937705984.ingest.de.sentry.io/4512690058559568"
   property string release: ""
   // Whether release names the installed version yet. It does not while the
   // shell starts the plugin, so errors from then (a tasks file it cannot

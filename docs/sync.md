@@ -1,0 +1,110 @@
+# How sync works
+
+Every device has the whole list in its own file and works without a
+connection. Devices exchange changes through a **hub**: a small program
+(`hub/`) that each person runs in their own Cloudflare account. The hub passes
+encrypted records on and keeps the latest one of every task, so devices never
+have to be online at the same time.
+
+- `sync.js`: the rules below, without network. The Omarchy app and the `todo`
+  command load this file. Other implementations (`android/`) are tested
+  against `test/sync-vectors.json`, which `dev/sync-vectors.mjs` writes.
+- `sync/`: encryption, the connection, and the `todo` command, in Node.js
+  without dependencies. `sync/bridge.mjs` connects the Omarchy app, which
+  cannot open encrypted connections itself.
+- `hub/src/index.js`: the hub.
+
+## Which change wins
+
+Each field of a task (`text`, `description`, `due`, `starred`, `doneAt`)
+carries a stamp of its last change:
+
+    1800000000000-0000-k3v9x2ab
+    ms since 1970 counter device
+
+- **Each field keeps its latest change.** A new title from the phone and a new
+  date from the laptop both survive. Two offline changes of the same field do
+  not: the later one wins, also for a description, which counts as one field.
+- **Clocks may be wrong.** A device's next stamp is later than every stamp it
+  has seen, so a change always beats the state it was made on.
+- **Deleting wins.** A deleted task stays deleted, even when another device
+  changed it later. Devices and the hub remember the id of a deleted task.
+- **Lists are joined.** Turning sync on or adding a device keeps the tasks of
+  both sides. Tasks from before have stamps of when they were created or done,
+  with the device `00000000`. Equal stamps with different values (copies of
+  one tasks file) are settled the same way everywhere (`outranks`).
+- **Newer versions may add fields.** A version that does not know a field
+  keeps and returns it. A record it cannot read is skipped, not deleted.
+
+## Tasks file
+
+Before sync is turned on, the file stays in version 2. Turning it on copies
+the file to `tasks-before-sync.json` and changes it to version 3, which adds
+the state described at the top of `sync.js`. Versions of To Do without sync
+refuse a version 3 file.
+
+`sync.json` next to it holds the hub's address, the device's token, and the
+list key. Only the owner can read it. Whoever has it can read the list and
+change it.
+
+## Encryption
+
+The first device makes a random 32-byte **list key**. It only ever travels in
+the link (or QR code) that adds a device, after the `#`, which browsers do not
+send. All values are derived from it with HKDF-SHA256 (no salt, 32 bytes):
+
+| Info | Used for |
+| --- | --- |
+| `meldgrove-todo records` | AES-256-GCM key of the records |
+| `meldgrove-todo ids` | HMAC-SHA256 key: the hub's id of a task is the first 16 bytes of the HMAC of its id |
+| `meldgrove-todo check` | sent to the hub, so it only adds devices that have this list's key |
+
+A record is JSON, padded with spaces to a multiple of 256 bytes. What the hub
+stores is base64 of 12 random bytes (nonce), the encrypted text, and the
+16-byte tag; the hub's id is authenticated with it.
+
+The hub can see: how many tasks there are, roughly how long each is, when one
+changes, and the devices with their names and the time they last connected. It cannot read
+a task, make one up, or swap two. It could hold back changes or return an old
+record; devices ignore states older than their own.
+
+Removing a device ends its access to the hub. It keeps the list as it was,
+and the list key. After losing a device to someone else, start over with a
+new key: `todo setup HUB --reset` on one device, then add the others again.
+
+## Hub API, version 1
+
+Errors are `{ code, error }`: a word for programs, a sentence for people.
+Tokens and codes are 32 and 18 random bytes; the hub stores only their
+SHA-256.
+
+| Request | Authorization | |
+| --- | --- | --- |
+| `POST /api/devices` `{ name, check }` | setup key, or a code once | adds a device: `{ device, token }` |
+| `POST /api/reset` | setup key | forgets the list and all devices |
+| `POST /api/pairing` | token | `{ code, expires }`: adds one device within 10 minutes |
+| `GET /api/devices` | token | `{ devices: [{ id, name, added, seen, current }] }` |
+| `DELETE /api/devices/ID` | token | removes a device |
+| `GET /api/sync` | token | WebSocket, below |
+
+The link that adds a device is `https://HUB/pair#CODE.KEY`.
+
+Messages on the WebSocket are JSON:
+
+1. Device: `{ type: "hello", version: 1, epoch, cursor }`. `epoch` is the hub
+   database it knows, `cursor` the last change it has.
+2. Hub: `{ type: "welcome", epoch }`. With another epoch than the device's,
+   the hub is new or was reset, and the device sends everything again.
+3. Hub: `{ type: "changes", changes: [{ id, seq, blob }] }`, none or several:
+   the records changed since `cursor`, then `{ type: "ready" }`.
+4. Device: `{ type: "push", changes: [{ id, base, blob }] }`, at most 500.
+   `base` is the `seq` of the hub's record that the device has merged, 0 for
+   none.
+5. Hub: `{ type: "pushed", accepted: [{ id, seq }], conflicts: [{ id, seq, blob }] }`.
+   A record whose `base` is not the latest is not stored. The device merges
+   the one in `conflicts` and sends again.
+6. The other devices get accepted records as `changes` at once.
+
+The text `ping` is answered with `pong`. The hub closes with 4000 (it does not
+understand the message), 4001 (the device was removed), 4002 (unknown
+version), or 4003 (full: 100,000 tasks).
