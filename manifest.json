@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "id": "meldgrove.todo",
+  "name": "To Do",
+  "version": "0.1.0",
+  "author": "Meldgrove",
+  "description": "To-do list with due dates and starred tasks, as a drop-down panel, quick add, and an app window. Drop-down: omarchy-shell shell toggle meldgrove.todo. Quick add: omarchy-shell shell toggle meldgrove.todo add. Window: omarchy-shell shell summon meldgrove.todo window",
+  "kinds": [
+    "panel"
+  ],
+  "keepLoaded": true,
+  "entryPoints": {
+    "panel": "Main.qml"
+  }
+}
