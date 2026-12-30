@@ -69,6 +69,8 @@ import kotlinx.coroutines.delay
 class Draft(stored: String, private val clean: (String) -> String, private val needsText: Boolean, private val save: (String) -> Unit) {
     var text by mutableStateOf(stored)
         private set
+    /** Where editing starts. */
+    var cursor = 0
     private var edited = false
     // What was stored when this last showed or saved it.
     private var known = stored
@@ -153,11 +155,7 @@ fun TaskScreen(app: TodoApp, task: Task, today: LocalDate, onBack: () -> Unit) {
                 RepeatButton(task.repeat, enabled = task.open) { repeat -> app.edit { it.setRepeat(id, repeat) } }
             }
             Checklist(app, task)
-            TextField(
-                description.text, description::type, Modifier.fillMaxWidth().onFocusChanged { if (!it.isFocused) description.leave(task.description) },
-                colors = plainField(), placeholder = { Text(stringResource(R.string.description)) },
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-            )
+            Description(description, task.description)
         }
     }
     if (deleting) Confirm(R.string.delete_title, stringResource(R.string.delete_text), R.string.delete, onClose = { deleting = false }) {

@@ -92,6 +92,23 @@ class VectorsTest {
         }
     }
 
+    @Test fun markdown() {
+        list("markdown").forEach { case ->
+            val (text, lines) = case.jsonArray
+            val expected = lines.jsonArray.map { line ->
+                Line(
+                    LineKind.valueOf(line.text("kind").uppercase()), line.get("line").long()!!.toInt(),
+                    line.get("spans").jsonArray.map {
+                        fun on(name: String) = it.jsonObject[name] != null
+                        Span(it.text("text"), Style(on("bold"), on("italic"), on("strike"), on("code"), it.jsonObject["link"].string()))
+                    },
+                    line.jsonObject["level"].long()?.toInt(), line.jsonObject["marker"].string(),
+                )
+            }
+            assertEquals(text.string(), expected, parseMarkdown(text.string()!!))
+        }
+    }
+
     @Test fun turns() {
         val turns = vectors.getValue("turns")
         val task = readTask(turns.get("task"))!!
