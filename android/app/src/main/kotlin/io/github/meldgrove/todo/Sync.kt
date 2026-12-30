@@ -290,6 +290,7 @@ fun SyncState.sent(acks: List<Ack>) = copy(
 /**
  * Each field keeps its latest change. A deleted task stays deleted. When another device finished a repeating task and sent no next one,
  * because its version of To Do has none, it is added here. A deleted one was sent: the repetition ended.
+ * So it may have before sync was turned on, where nobody remembers what was deleted.
  */
 fun TaskList.merge(changes: List<Change>): TaskList {
     val old = sync!!
@@ -330,6 +331,7 @@ fun TaskList.merge(changes: List<Change>): TaskList {
             stamps[id] = record.stamps
             if (record.extra.isNotEmpty()) extra[id] = record.extra
             pending -= id
+            finished += id
             continue
         }
 
@@ -369,6 +371,7 @@ fun TaskList.merge(changes: List<Change>): TaskList {
     }
 
     for (id in finished) {
+        if (stamps[id]?.getValue("doneAt")?.endsWith("-$BEFORE_SYNC") != false) continue
         val next = byId[id]?.let { nextTask(it, nextId(id, emptySet())) }?.takeIf { it.id !in byId && it.id !in deleted } ?: continue
         byId[next.id] = next
         added += next.id

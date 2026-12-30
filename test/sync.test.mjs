@@ -302,6 +302,7 @@ test("a repeating task finished on two devices has one next task", () => {
 })
 
 test("a repeating task finished by an older version goes on", () => {
+  const ids = (d) => plain(d.tasks.map((t) => t.id)).sort()
   const hub = new Hub()
   const [a, b] = [new Device("aaaaaaaa"), new Device("bbbbbbbb")]
   a.edit(add("Water the plants", "t1"), NOW)
@@ -321,7 +322,20 @@ test("a repeating task finished by an older version goes on", () => {
   for (const d of [a, b, a]) hub.sync(d)
   assert.deepEqual(plain(b.tasks.map((t) => t.id)), ["t1"])
 
-  // Also for a device that gets both changes at once.
+  // A new device adds the next one too, but not for a task from before sync,
+  // when nobody remembered that the next one was deleted.
+  const task = { ...plain(T.addTask([], { text: "Pay rent", repeat: "1m" }, NOW, 0.5))[0], doneAt: NOW + 1 }
+  const [early, late] = [new Hub(), new Hub()]
+  early.sync(new Device("eeeeeeee", [{ ...task, id: "t3" }]))
+  late.sync(new Device("eeeeeeee", [{ ...task, id: "t3" }]))
+  late.records.get("t3").record.fields.doneAt[1] = `${NOW + 1}-0000-zzzzzzzz`
+  const [f, g] = [new Device("ffffffff"), new Device("gggggggg")]
+  early.sync(f)
+  late.sync(g)
+  assert.deepEqual(ids(f), ["t3"])
+  assert.deepEqual(ids(g), ["t3", "t3-r2"])
+
+  // Ended also for a device that gets both changes at once.
   const c = new Device("cccccccc")
   c.edit(add("Feed the cat", "t2"), NOW)
   c.edit((t) => T.setRepeat(t, "t2", "1d"), NOW + 1)

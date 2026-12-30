@@ -116,9 +116,18 @@ function ended() {
   const { record } = plain(Sync.outgoing(tasks, sync, 1))[0]
   record.fields.doneAt = [START + 5, `${START + 5}-0000-bbbbbbbb`]
   const changes = [{ seq: 1, record }, { seq: 2, record: { v: 1, id: `${id}-r2`, deleted: `${START + 6}-0000-bbbbbbbb` } }]
+  // The same tasks on a device that had none: one finished by an older
+  // version, one before sync was turned on.
+  const empty = Sync.start([], "cccccccc")
+  const before = plain(record)
+  before.id = "before"
+  before.fields.doneAt[1] = `${START + 5}-0000-00000000`
+  const first = [{ seq: 1, record }, { seq: 2, record: before }]
   return plain([
     { op: "start", device: 0, tasks, name: "aaaaaaaa", after: { tasks, sync } },
-    { op: "merge", device: 0, changes, after: Sync.merge(tasks, sync, changes) }
+    { op: "merge", device: 0, changes, after: Sync.merge(tasks, sync, changes) },
+    { op: "start", device: 1, tasks: [], name: "cccccccc", after: { tasks: [], sync: empty } },
+    { op: "merge", device: 1, changes: first, after: Sync.merge([], empty, first) }
   ])
 }
 
