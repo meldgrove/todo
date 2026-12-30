@@ -8,6 +8,8 @@ The words the code, the tests, and the README use for To Do's parts.
 - **Start date**: the day a task is meant to begin. Until then it is not in
   Focus. **Planned day** (`plannedDay`): the earlier of the start and due
   dates, which sorts the task into To do's sections.
+- **Someday**: a start date without a day (`start` is `"someday"`), for a task
+  with neither a star nor a due date. It has its own section in To do.
 - **Tasks file**: `tasks.json` in `$XDG_STATE_HOME/omarchy-todo/`, loaded and
   saved by `TaskStore.qml`. The store never writes over a file it cannot
   read; while it shows an error, it refuses changes.

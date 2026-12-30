@@ -112,7 +112,7 @@ function handle(r, event, ctx) {
     return true
   case "submit": return submit(r, ctx)
   case "starNew":
-    s.newStarred = !s.newStarred
+    starNew(s)
     return true
   case "tab":
     setTab(r, event.tab)
@@ -155,7 +155,7 @@ function key(r, event, ctx) {
   }
   if (name === "Ctrl+F") {
     back(r)
-    if (!selected) s.newStarred = !s.newStarred
+    if (!selected) starNew(s)
     else if (ctx.store.toggleStar(selected.id)) r.effects.reveal = selected.id
     return true
   }
@@ -262,7 +262,7 @@ function pickDate(r, field, id, ctx) {
   if (!task || task.doneAt !== null) return
   r.state.pickerTarget = id
   r.state.pickerField = field
-  r.effects.picker = { target: id, field: field, current: task[field] || "" }
+  r.effects.picker = { target: id, field: field, current: (field === "start" ? Tasks.startOf(task) : task.due) || "" }
 }
 
 function picked(r, date, ctx) {
@@ -271,6 +271,12 @@ function picked(r, date, ctx) {
   if (target === "") {
     if (start) r.state.newStart = date
     else r.state.newDue = date
+    if (start && date === Tasks.SOMEDAY) {
+      r.state.newDue = ""
+      r.state.newStarred = false
+    } else if (!start && date !== "") {
+      leaveSomeday(r.state)
+    }
   } else {
     if (start) ctx.store.setStart(target, date)
     else ctx.store.setDue(target, date)
@@ -278,6 +284,17 @@ function picked(r, date, ctx) {
     if (target === r.state.selectedId) r.effects.reveal = target
   }
   return true
+}
+
+// The typed task follows the same rules as tasks.js: a star or a due date
+// brings it back from Someday.
+function starNew(s) {
+  s.newStarred = !s.newStarred
+  if (s.newStarred) leaveSomeday(s)
+}
+
+function leaveSomeday(s) {
+  if (s.newStart === Tasks.SOMEDAY) s.newStart = ""
 }
 
 function submit(r, ctx) {

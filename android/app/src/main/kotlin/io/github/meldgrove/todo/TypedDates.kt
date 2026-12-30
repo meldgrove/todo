@@ -18,6 +18,9 @@ private val monthNames = listOf(
 )
 private val dayNames = listOf(listOf("today", "heute"), listOf("tomorrow", "morgen"), listOf("übermorgen", "uebermorgen"))
 
+/** Whether a typed start date means Someday. */
+fun isSomeday(text: String) = text.trim().lowercase().named(listOf(listOf("someday", "irgendwann")), 4) == 0
+
 /** The number of the names this word starts, or null. */
 private fun String.named(names: List<List<String>>, least: Int) =
     if (length < least) null else names.indexOfFirst { of -> of.any { it.startsWith(this) } }.takeIf { it >= 0 }

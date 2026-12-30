@@ -19,6 +19,7 @@ Popup {
 
   // What the date is for, shown in the empty field.
   property string purpose: "Due"
+  readonly property bool forStart: purpose === "Start"
   property string today: Tasks.dateKey(new Date())
   property string selected: ""
   // The highlighted day: Enter picks it. Arrow keys move it, hovering sets it.
@@ -43,7 +44,7 @@ Popup {
   readonly property int gap: Style.spacing.sm
 
   readonly property var cells: Tasks.monthGrid(viewYear, viewMonth, firstDayOfWeek)
-  // The quick choices, in this order on the keys 1 to 6.
+  // The quick choices, in this order on the keys 1 to 6, and 7 for Someday.
   readonly property var choices: [
     { label: "Today", key: today },
     { label: "Tomorrow", key: Tasks.addDays(today, 1) },
@@ -51,10 +52,10 @@ Popup {
     { label: "In a week", key: Tasks.addDays(today, 7) },
     { label: "In a month", key: Tasks.addMonths(today, 1) },
     { label: "No date", key: "" }
-  ]
+  ].concat(forStart ? [{ label: "Someday", key: Tasks.SOMEDAY }] : [])
   // The day the typed text means: "" for "No date", null for none (yet).
-  readonly property var typedKey: /^[1-6]$/.test(typed.text) ? choices[Number(typed.text) - 1].key
-                                                             : Tasks.parseDate(typed.text, today)
+  readonly property var typedKey: /^[1-9]$/.test(typed.text) && Number(typed.text) <= choices.length ? choices[Number(typed.text) - 1].key
+    : forStart ? Tasks.parseStart(typed.text, today) : Tasks.parseDate(typed.text, today)
   onTypedKeyChanged: if (typedKey) moveCursor(typedKey)
 
   readonly property int naturalCell: Style.space(30)
@@ -201,7 +202,7 @@ Popup {
       // The buttons and the calendar set the width.
       Layout.preferredWidth: 0
       focus: true
-      placeholderText: picker.purpose + ": fri, 15 jan, in 3 days"
+      placeholderText: picker.forStart ? "Start: fri, 15 jan, someday" : "Due: fri, 15 jan, in 3 days"
       // Dim until it is a date.
       foreground: text === "" || picker.typedKey !== null ? picker.foreground : Util.alpha(picker.foreground, 0.55)
       accent: picker.accent
@@ -225,6 +226,8 @@ Popup {
         delegate: Ui.Button {
           required property var modelData
           Layout.fillWidth: true
+          // The seventh has a row of its own.
+          Layout.columnSpan: modelData.key === Tasks.SOMEDAY ? 3 : 1
           text: modelData.label
           bordered: true
           selected: (typed.text === "" ? picker.selected : picker.typedKey) === modelData.key

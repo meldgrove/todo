@@ -249,7 +249,7 @@ internal fun readTask(id: String, created: JsonElement?, value: (String) -> Json
     val createdAt = created.long()?.takeIf { it in 0..MAX_TIME } ?: return null
     val text = value("text").string()?.takeIf { it.isNotEmpty() && cleanTitle(it) == it } ?: return null
     val description = value("description").string()?.takeIf { cleanDescription(it) == it } ?: return null
-    val start = value("start").let { if (it is JsonNull) null else it.string()?.takeIf(::isDay) ?: return null }
+    val start = value("start").let { if (it is JsonNull) null else it.string()?.takeIf(::isStart) ?: return null }
     val due = value("due").let { if (it is JsonNull) null else it.string()?.takeIf(::isDay) ?: return null }
     val starred = value("starred").boolean() ?: return null
     val doneAt = value("doneAt").let { if (it is JsonNull) null else it.long()?.takeIf { ms -> ms in 1..MAX_TIME } ?: return null }

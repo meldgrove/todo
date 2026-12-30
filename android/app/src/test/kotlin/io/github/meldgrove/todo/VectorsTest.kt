@@ -37,6 +37,8 @@ class VectorsTest {
         on.get("days").jsonArray.forEach { assertEquals("$it on $today", it.jsonArray[1].string(), parseDate(it.jsonArray[0].string()!!, today)?.toString()) }
     }
 
+    @Test fun someday() = list("someday").forEach { assertEquals("$it", it.jsonArray[1].isTrue(), isSomeday(it.jsonArray[0].string()!!)) }
+
     @Test fun stamps() = list("stamps").forEach { assertEquals(it.text("next"), nextStamp(it.text("clock"), it.get("now").long()!!, it.text("device"))) }
 
     @Test fun records() = list("records").forEach { assertEquals(it.toString(), it.get("valid").isTrue(), readRecord(it.get("record")) != null) }
@@ -49,6 +51,14 @@ class VectorsTest {
         fun ids(groups: Map<Group, List<Task>>) = groups.map { (group, tasks) -> group.key to tasks.map { it.id } }
         assertEquals(expected("open"), ids(tasks.openGroups(today)))
         assertEquals(expected("focus"), ids(tasks.focusGroups(today)))
+    }
+
+    @Test fun changes() = list("changes").forEach {
+        val list = listOf(readTask(it.get("task"))!!)
+        it.get("start").jsonArray.forEach { to -> assertEquals("$to", readTask(to.get("task")), list.setStart("t1", to.get("to").string()).single()) }
+        it.get("due").jsonArray.forEach { to -> assertEquals("$to", readTask(to.get("task")), list.setDue("t1", to.get("to").string()?.let(LocalDate::parse)).single()) }
+        assertEquals("$it", readTask(it.get("star")), list.toggleStar("t1").single())
+        assertEquals("$it", readTask(it.get("add"))!!.copy(id = ""), emptyList<Task>().add(list.single(), list.single().createdAt, 0).single().copy(id = ""))
     }
 
     @Test fun files() = list("files").forEach {

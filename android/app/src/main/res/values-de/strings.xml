@@ -10,6 +10,7 @@
     <string name="yesterday">Gestern</string>
     <string name="upcoming">Demnächst</string>
     <string name="no_date">Ohne Datum</string>
+    <string name="someday">Irgendwann</string>
     <string name="next_monday">Nächsten Montag</string>
     <string name="focus_empty">Nichts markiert, fällig oder begonnen</string>
     <string name="to_do_empty">Keine offenen Aufgaben</string>

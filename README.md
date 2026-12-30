@@ -44,7 +44,7 @@ omarchy plugin remove simonmcschubert.todo
 | `Enter` | Adds the typed task. Pick a [start date](#start-dates) with the hourglass (`Ctrl+S`), a due date with **Due** (`Ctrl+D`), and a star (`Ctrl+F`) first to give it those. |
 | `Tab` | Adds a description to the new task. `Enter` starts a new line there, `Ctrl+Enter` adds the task. |
 | `Up` / `Down` | Selects a task in the list. `Enter` with nothing typed opens it. Typing or `Esc` unselects it. |
-| `Ctrl+D` | Due date of the selected task, or of the typed task when none is selected. In the date picker, [type a date](#typed-dates) or move the highlighted day with the arrow keys and the month with `PgUp` / `PgDn`; `Enter` picks it. `1` to `6` and `Enter` pick Today, Tomorrow, Next Mon, In a week, In a month, and No date. |
+| `Ctrl+D` | Due date of the selected task, or of the typed task when none is selected. In the date picker, [type a date](#typed-dates) or move the highlighted day with the arrow keys and the month with `PgUp` / `PgDn`; `Enter` picks it. `1` to `6` and `Enter` pick Today, Tomorrow, Next Mon, In a week, In a month, and No date, and for a start date `7` picks Someday. |
 | `Ctrl+S` | [Start date](#start-dates) of the selected task, or of the typed task when none is selected. Same date picker. |
 | `Ctrl+F` | Stars or unstars the selected task, or the typed task when none is selected. |
 | `Ctrl+Enter` | Finishes the selected or opened task and selects the next one. Under Done, it opens the task again. |
@@ -71,7 +71,8 @@ a missed task stays there until it is done or gets a new date. The drop-down sho
 Focus; the window also has To do and Done, and opens on To do. A task added in
 the drop-down that does not belong in Focus goes to To do.
 
-To do is sorted into Starred, Overdue, Today, Tomorrow, Upcoming, and No date.
+To do is sorted into Starred, Overdue, Today, Tomorrow, Upcoming, No date, and
+[Someday](#someday).
 The calendar's first weekday follows Omarchy's language setting.
 
 ### Start dates
@@ -84,6 +85,15 @@ before it starts goes by its due date.
 
 ![Start dates in the To do list](docs/start-dates.png)
 
+### Someday
+
+For what you don't want to do now, but not forget either: choose **Someday** as
+the start date. The task moves to a section of its own at the bottom of To do
+and loses its due date and star. A due date, a star, or another start date
+brings it back.
+
+![Someday at the bottom of To do](docs/someday.png)
+
 ### Typed dates
 
 The date picker, the calendar on Android, and `todo --start` and `--due` understand dates in
@@ -93,7 +103,8 @@ English and German, also shortened:
 - `in 3 days`, `2w`, `3 months`; `in 3 Tagen`, `2 Wochen`
 - `15 jan`, `jan 15 2028`, `15th`; `15. Januar`, `15.1.`, `15.1.2028`, `15.`
 
-Without a year or month, it is the next such day.
+Without a year or month, it is the next such day. A start date can also be
+`someday` or `irgendwann`.
 
 From a terminal or script:
 

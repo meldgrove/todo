@@ -272,6 +272,21 @@ test("Ctrl+S picks the start date, as Ctrl+D the due date", () => {
   assert.equal(v.find(id).start, null)
 })
 
+test("the typed task leaves Someday with a star or a due date", () => {
+  const v = view("window")
+  const pick = (key, date) => { v.key(key); v.send({ type: "picked", date }) }
+  const typed = () => [v.state.newStart, v.state.newDue, v.state.newStarred]
+  pick("Ctrl+D", "2026-12-01")
+  v.key("Ctrl+F")
+  pick("Ctrl+S", "someday")
+  assert.deepEqual(typed(), ["someday", "", false])
+  v.key("Ctrl+F")
+  assert.deepEqual(typed(), ["", "", true])
+  pick("Ctrl+S", "someday")
+  pick("Ctrl+D", "2026-12-01")
+  assert.deepEqual(typed(), ["", "2026-12-01", false])
+})
+
 test("quick add is only the field: Ctrl+D, Ctrl+F, and Esc act on the typed task", () => {
   // The drop-down and quick add are one view; a task selected in the
   // drop-down is not selected in quick add.

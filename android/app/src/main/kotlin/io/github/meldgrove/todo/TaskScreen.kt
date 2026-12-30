@@ -144,7 +144,7 @@ fun TaskScreen(app: TodoApp, task: Task, today: LocalDate, onBack: () -> Unit) {
                     Checkbox(!task.open, { done -> app.edit { it.setDone(id, done, System.currentTimeMillis()) } })
                     Text(stringResource(R.string.done))
                 }
-                StartButton(task.startDate, today, enabled = task.open) { day -> app.edit { it.setStart(id, day) } }
+                StartButton(if (task.someday) SOMEDAY else task.startDate?.toString(), today, enabled = task.open) { day -> app.edit { it.setStart(id, day) } }
                 DueButton(task.dueDate, today, enabled = task.open) { day -> app.edit { it.setDue(id, day) } }
             }
             TextField(
@@ -164,17 +164,24 @@ fun TaskScreen(app: TodoApp, task: Task, today: LocalDate, onBack: () -> Unit) {
 private fun millis(day: LocalDate) = day.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
 
 @Composable
-fun StartButton(start: LocalDate?, today: LocalDate, enabled: Boolean = true, onPick: (LocalDate?) -> Unit) =
-    DateButton(start, today, R.drawable.ic_start, start?.let { startLabel(it, today) } ?: stringResource(R.string.start), enabled, onPick)
+fun StartButton(start: String?, today: LocalDate, enabled: Boolean = true, onPick: (String?) -> Unit) {
+    val someday = start == SOMEDAY
+    val day = start.takeUnless { someday }?.let(LocalDate::parse)
+    val label = if (someday) stringResource(R.string.someday) else day?.let { startLabel(it, today) } ?: stringResource(R.string.start)
+    DateButton(day, today, R.drawable.ic_start, label, enabled, isSet = start != null, onSomeday = { onPick(SOMEDAY) }) { onPick(it?.toString()) }
+}
 
 @Composable
 fun DueButton(due: LocalDate?, today: LocalDate, enabled: Boolean = true, onPick: (LocalDate?) -> Unit) =
-    DateButton(due, today, R.drawable.ic_date, due?.let { dayLabel(it, today) } ?: stringResource(R.string.due), enabled, onPick)
+    DateButton(due, today, R.drawable.ic_date, due?.let { dayLabel(it, today) } ?: stringResource(R.string.due), enabled, isSet = due != null, onPick = onPick)
 
 /** A date, with the usual days at hand and a calendar for the others. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun DateButton(date: LocalDate?, today: LocalDate, @DrawableRes icon: Int, label: String, enabled: Boolean, onPick: (LocalDate?) -> Unit) {
+private fun DateButton(
+    date: LocalDate?, today: LocalDate, @DrawableRes icon: Int, label: String, enabled: Boolean, isSet: Boolean, onSomeday: (() -> Unit)? = null,
+    onPick: (LocalDate?) -> Unit,
+) {
     var menu by rememberSaveable { mutableStateOf(false) }
     var calendar by rememberSaveable { mutableStateOf(false) }
     Column {
@@ -185,12 +192,15 @@ private fun DateButton(date: LocalDate?, today: LocalDate, @DrawableRes icon: In
         }
         DropdownMenu(menu, onDismissRequest = { menu = false }) {
             @Composable
-            fun Choice(label: String, day: LocalDate?) = DropdownMenuItem({ Text(label) }, onClick = { menu = false; onPick(day) })
+            fun Item(label: String, onClick: () -> Unit) = DropdownMenuItem({ Text(label) }, onClick = { menu = false; onClick() })
+            @Composable
+            fun Choice(label: String, day: LocalDate?) = Item(label) { onPick(day) }
             Choice(stringResource(R.string.today), today)
             Choice(stringResource(R.string.tomorrow), today.plusDays(1))
             Choice(stringResource(R.string.next_monday), today.with(TemporalAdjusters.next(DayOfWeek.MONDAY)))
-            DropdownMenuItem({ Text(stringResource(R.string.pick_date)) }, onClick = { menu = false; calendar = true })
-            if (date != null) Choice(stringResource(R.string.no_date), null)
+            Item(stringResource(R.string.pick_date)) { calendar = true }
+            if (onSomeday != null) Item(stringResource(R.string.someday), onSomeday)
+            if (isSet) Choice(stringResource(R.string.no_date), null)
         }
     }
     if (calendar) {
@@ -200,8 +210,10 @@ private fun DateButton(date: LocalDate?, today: LocalDate, @DrawableRes icon: In
         var shown by rememberSaveable { mutableStateOf(state.selectedDateMillis) }
         // The calendar has no other years.
         fun meant() = parseDate(typed, today)?.takeIf { it.year in DatePickerDefaults.YearRange }
+        fun someday() = onSomeday != null && isSomeday(typed)
         fun pick() {
             calendar = false
+            if (someday()) return onSomeday!!()
             state.selectedDateMillis?.let { onPick(Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate()) }
         }
         // A tapped day replaces the typed one.
@@ -225,7 +237,7 @@ private fun DateButton(date: LocalDate?, today: LocalDate, @DrawableRes icon: In
                     },
                     Modifier.fillMaxWidth().padding(8.dp), singleLine = true, colors = plainField(), textStyle = MaterialTheme.typography.bodyLarge,
                     placeholder = { Text(stringResource(R.string.type_date)) },
-                    keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Done), keyboardActions = KeyboardActions { if (typed.isBlank() || meant() != null) pick() },
+                    keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Done), keyboardActions = KeyboardActions { if (typed.isBlank() || someday() || meant() != null) pick() },
                 )
             })
         }

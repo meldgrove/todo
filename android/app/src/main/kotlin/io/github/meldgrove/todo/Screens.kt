@@ -108,21 +108,10 @@ fun Screens(app: TodoApp) {
     }
 }
 
-/** The task being typed. It stays when the sheet closes without adding it. */
-private class NewTask(title: String = "", description: String = "", start: LocalDate? = null, due: LocalDate? = null, starred: Boolean = false) {
-    var title by mutableStateOf(title)
-    var description by mutableStateOf(description)
-    var start by mutableStateOf(start)
-    var due by mutableStateOf(due)
-    var starred by mutableStateOf(starred)
+private val noTask = Task("", "", createdAt = 0)
 
-    fun draft() = Task("", title, description, start?.toString(), due?.toString(), starred, createdAt = 0)
-
-    companion object {
-        val saver = listSaver<NewTask, Any?>({ listOf(it.title, it.description, it.start, it.due, it.starred) }) {
-            NewTask(it[0] as String, it[1] as String, it[2] as LocalDate?, it[3] as LocalDate?, it[4] as Boolean)
-        }
-    }
+private val draftSaver = listSaver<Task, Any?>({ listOf(it.text, it.description, it.start, it.due, it.starred) }) {
+    noTask.copy(text = it[0] as String, description = it[1] as String, start = it[2] as String?, due = it[3] as String?, starred = it[4] as Boolean)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -130,7 +119,8 @@ private class NewTask(title: String = "", description: String = "", start: Local
 private fun ListScreen(app: TodoApp, list: TaskList, today: LocalDate, onOpen: (String) -> Unit, onSync: () -> Unit) {
     var tab by rememberSaveable { mutableStateOf(Tab.OPEN) }
     var adding by rememberSaveable { mutableStateOf(false) }
-    var new by rememberSaveable(stateSaver = NewTask.saver) { mutableStateOf(NewTask()) }
+    // The task being typed. It stays when the sheet closes without adding it.
+    var new by rememberSaveable(stateSaver = draftSaver) { mutableStateOf(noTask) }
     var clearing by rememberSaveable { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -213,9 +203,9 @@ private fun ListScreen(app: TodoApp, list: TaskList, today: LocalDate, onOpen: (
         }
     }
 
-    if (adding) AddSheet(new, today, onClose = { adding = false }) {
-        val draft = new.draft()
-        new = NewTask()
+    if (adding) AddSheet(new, today, onChange = { new = it }, onClose = { adding = false }) {
+        val draft = new
+        new = noTask
         app.edit { it.add(draft, System.currentTimeMillis(), Random.nextInt()) }
     }
     if (clearing) Confirm(R.string.clear_title, stringResource(R.string.delete_text), R.string.delete, onClose = { clearing = false }) { app.edit { it.clearDone() } }
@@ -230,6 +220,7 @@ private fun title(group: Group) = stringResource(
         Group.TOMORROW -> R.string.tomorrow
         Group.UPCOMING -> R.string.upcoming
         Group.NONE -> R.string.no_date
+        Group.SOMEDAY -> R.string.someday
     },
 )
 
@@ -298,11 +289,11 @@ fun plainField() = TextFieldDefaults.colors(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AddSheet(new: NewTask, today: LocalDate, onClose: () -> Unit, onAdd: () -> Unit) {
+private fun AddSheet(new: Task, today: LocalDate, onChange: (Task) -> Unit, onClose: () -> Unit, onAdd: () -> Unit) {
     val focus = remember { FocusRequester() }
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
-    val ready = cleanTitle(new.title).isNotEmpty()
+    val ready = cleanTitle(new.text).isNotEmpty()
 
     fun close() {
         scope.launch { sheet.hide() }.invokeOnCompletion { onClose() }
@@ -318,22 +309,22 @@ private fun AddSheet(new: NewTask, today: LocalDate, onClose: () -> Unit, onAdd:
         Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().imePadding().padding(horizontal = 8.dp)) {
             Row {
                 TextField(
-                    new.title, { new.title = it.replace('\n', ' ') }, Modifier.weight(1f).focusRequester(focus),
+                    new.text, { onChange(new.copy(text = it.replace('\n', ' '))) }, Modifier.weight(1f).focusRequester(focus),
                     placeholder = { Text(stringResource(R.string.title)) }, colors = plainField(), textStyle = MaterialTheme.typography.titleMedium,
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done), keyboardActions = KeyboardActions { add() }, maxLines = 4,
                 )
                 IconButton(::close) { Icon(painterResource(R.drawable.ic_close), stringResource(R.string.close)) }
             }
             TextField(
-                new.description, { new.description = it }, Modifier.fillMaxWidth(),
+                new.description, { onChange(new.copy(description = it)) }, Modifier.fillMaxWidth(),
                 placeholder = { Text(stringResource(R.string.description)) }, colors = plainField(), maxLines = 6,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
             )
             Row(Modifier.fillMaxWidth().padding(8.dp), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
                 Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
-                    StarButton(new.starred) { new.starred = !new.starred }
-                    StartButton(new.start, today) { new.start = it }
-                    DueButton(new.due, today) { new.due = it }
+                    StarButton(new.starred) { onChange(new.withStar(!new.starred)) }
+                    StartButton(new.start, today) { onChange(new.withStart(it)) }
+                    DueButton(new.dueDate, today) { onChange(new.withDue(it)) }
                 }
                 Button(::add, enabled = ready) { Text(stringResource(R.string.add)) }
             }

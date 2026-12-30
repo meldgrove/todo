@@ -149,7 +149,7 @@ FocusScope {
       Ui.Button {
         id: startButton
         iconText: "\uf251"
-        text: detail.task && detail.task.start ? Tasks.startLabel(detail.task.start, detail.store.today) : "Start"
+        text: detail.task && Tasks.startOf(detail.task) ? Tasks.startLabel(Tasks.startOf(detail.task), detail.store.today) : "Start"
         bordered: true
         enabled: !detail.done
         foreground: detail.done ? detail.dim : detail.foreground

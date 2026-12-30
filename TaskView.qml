@@ -488,7 +488,7 @@ FocusScope {
       readonly property bool done: !!task && task.doneAt !== null
       readonly property var due: task ? Tasks.dueInfo(task.due, view.store.today) : ({ label: "", state: "" })
       // Once a task has started, only its due date matters.
-      readonly property string startsLater: task && task.start > view.store.today ? Tasks.startLabel(task.start, view.store.today) : ""
+      readonly property string startsLater: task && Tasks.startsLater(task, view.store.today) ? Tasks.startLabel(task.start, view.store.today) : ""
       readonly property bool isSelected: !!task && task.id === view.ui.selectedId
 
       height: Math.max(Style.space(38), content.implicitHeight + Style.spacing.md * 2)
