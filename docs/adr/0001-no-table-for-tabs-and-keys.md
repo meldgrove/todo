@@ -1,6 +1,7 @@
 # 1. No shared table for tabs and keys
 
-Date: 2026-11-16. Status: accepted.
+Date: 2026-11-16. Status: superseded by
+[2](0002-lists-as-data-keys-written-out.md).
 
 ## Context
 
