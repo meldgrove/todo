@@ -3,7 +3,7 @@
 import { after, before, test } from "node:test"
 import assert from "node:assert/strict"
 import { spawn, execFile } from "node:child_process"
-import { mkdtempSync, readFileSync, rmSync } from "node:fs"
+import { copyFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { promisify } from "node:util"
@@ -134,6 +134,28 @@ test("edits of one task made offline on two devices are merged", async () => {
     assert.equal(files.read().tasks[0].text, "New title")
     assert.equal(files.read().tasks[0].due, "2027-01-04")
     assert.equal(Sync.pendingCount(files.read().sync), 0)
+  }
+})
+
+test("a tasks file without sync state joins the list again", async () => {
+  const losses = {
+    "moved away": (files) => rmSync(files.tasksFile),
+    "from before sync": (files) => copyFileSync(join(files.directory, "tasks-before-sync.json"), files.tasksFile)
+  }
+  for (const [name, lose] of Object.entries(losses)) {
+    const a = newFiles()
+    await add(a, "Before sync")
+    await joined({ hub: HUB, setupKey: SETUP_KEY, reset: true }, a)
+    await add(a, "On the hub")
+    await syncOnce(a)
+    const b = await joined(await link(a))
+    lose(a)
+    await add(a, "Added since")
+    assert.equal(a.read().sync, null, name)
+    assert.equal(await syncOnce(a), true, name)
+    await syncOnce(b)
+    assert.deepEqual(titles(a), ["Added since", "Before sync", "On the hub"], name)
+    assert.deepEqual(titles(b), titles(a), name)
   }
 })
 
