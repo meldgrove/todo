@@ -1,7 +1,7 @@
 # To Do
 
 A to-do list for [Omarchy](https://omarchy.org/) and
-[Android](#android), with due dates and starred tasks. On Omarchy it is a
+[Android](#android), with start dates, due dates, and starred tasks. On Omarchy it is a
 drop-down panel, a quick add field, and an app window over one list. Tasks
 stay in one file on the device. [Sync](#sync) between your devices is
 optional: encrypted, through a small hub of your own.
@@ -39,12 +39,13 @@ omarchy plugin remove simonmcschubert.todo
 | | |
 | --- | --- |
 | `Super+Alt+T` | Drop-down on and off: the Focus list. `Esc` or a click outside closes it. |
-| `Super+Alt+N` | Quick add on and off: only the field for a new task, no list. It closes once the task is added. `Ctrl+D` and `Ctrl+F` work there too. |
+| `Super+Alt+N` | Quick add on and off: only the field for a new task, no list. It closes once the task is added. `Ctrl+S`, `Ctrl+D`, and `Ctrl+F` work there too. |
 | `Super+Shift+Alt+T` | App window (also "To Do" in the app launcher), or back to it when it is open on another workspace. `Super+W` closes it. |
-| `Enter` | Adds the typed task. Pick a date with **Due** (`Ctrl+D`) and a star (`Ctrl+F`) first to give it those. |
+| `Enter` | Adds the typed task. Pick a [start date](#start-dates) with the hourglass (`Ctrl+S`), a due date with **Due** (`Ctrl+D`), and a star (`Ctrl+F`) first to give it those. |
 | `Tab` | Adds a description to the new task. `Enter` starts a new line there, `Ctrl+Enter` adds the task. |
 | `Up` / `Down` | Selects a task in the list. `Enter` with nothing typed opens it. Typing or `Esc` unselects it. |
 | `Ctrl+D` | Due date of the selected task, or of the typed task when none is selected. In the date picker, [type a date](#typed-dates) or move the highlighted day with the arrow keys and the month with `PgUp` / `PgDn`; `Enter` picks it. `1` to `6` and `Enter` pick Today, Tomorrow, Next Mon, In a week, In a month, and No date. |
+| `Ctrl+S` | [Start date](#start-dates) of the selected task, or of the typed task when none is selected. Same date picker. |
 | `Ctrl+F` | Stars or unstars the selected task, or the typed task when none is selected. |
 | `Ctrl+Enter` | Finishes the selected or opened task and selects the next one. Under Done, it opens the task again. |
 | `Alt+1` / `Alt+2` / `Alt+3` | Focus / To do / Done, in the window. |
@@ -57,23 +58,35 @@ omarchy plugin remove simonmcschubert.todo
 - Click a task to open it, then click its title to change it or write in its
   description: plain text, as many lines as you like. Changes save as you
   type. `Esc` or **Back** returns to the list, which shows titles only. The
-  task stays selected, so `Ctrl+D`, `Ctrl+F`, and `Ctrl+Enter` act on it.
+  task stays selected, so `Ctrl+S`, `Ctrl+D`, `Ctrl+F`, and `Ctrl+Enter` act
+  on it. The buttons at the top of an opened task set its dates.
 - Click the box to finish a task. Untick it under Done to bring it back.
 - Click the star to make a task a priority. Starred tasks stay at the top.
-- Click a task's date (or the calendar icon on hover) to change or remove it.
+- Click a task's date to change or remove it. On hover, the hourglass sets a
+  start date and the calendar a due date.
 - The bin icon on hover deletes a task. **Clear done** empties the Done list.
 
-Focus shows only open tasks that are starred, overdue, or due today: a missed
-task stays there until it is done or gets a new date. The drop-down shows only
+Focus shows only open tasks that are starred, overdue, due today, or started:
+a missed task stays there until it is done or gets a new date. The drop-down shows only
 Focus; the window also has To do and Done, and opens on To do. A task added in
 the drop-down that does not belong in Focus goes to To do.
 
 To do is sorted into Starred, Overdue, Today, Tomorrow, Upcoming, and No date.
 The calendar's first weekday follows Omarchy's language setting.
 
+### Start dates
+
+A start date says when you want to begin, a due date when it has to be done. A
+task can have both, either, or none. Until its start date it waits under
+Upcoming (or Tomorrow) with a note like "from Mon", out of Focus. From that
+day on it is under Today and in Focus until it is done. A task that is due
+before it starts goes by its due date.
+
+![Start dates in the To do list](docs/start-dates.png)
+
 ### Typed dates
 
-The date picker, the calendar on Android, and `todo --due` understand dates in
+The date picker, the calendar on Android, and `todo --start` and `--due` understand dates in
 English and German, also shortened:
 
 - `tomorrow`, `fri`, `next week`; `morgen`, `Freitag`, `nächste Woche`
@@ -162,7 +175,7 @@ The cloud also lists your devices, removes one, and stops syncing. It is
 crossed out while there is no connection.
 
 When two devices change the same task offline, each field (title,
-description, date, star, done) keeps its latest change. A deleted task stays
+description, start date, due date, star, done) keeps its latest change. A deleted task stays
 deleted.
 
 ### The todo command
@@ -225,10 +238,11 @@ open. The directory keeps the app's first name. Copy the file to back it up.
 If the file cannot be read, To Do shows an error and saves nothing until the
 file is fixed or moved away.
 
-To Do saves the file in format version 2 since descriptions were added.
-Older versions refuse a version 2 file instead of dropping its descriptions.
-Turning sync on changes the file to version 3, and saves the one from before
-as `tasks-before-sync.json`. The connection to the hub is in `sync.json`: it
+To Do saves the file in format version 4 since start dates were added. It
+reads all older versions; older versions of To Do refuse a version 4 file
+instead of dropping its start dates. Turning sync on saves the file from
+before as `tasks-before-sync.json`. Devices on an older version of To Do keep
+syncing; they just don't show start dates. The connection to the hub is in `sync.json`: it
 holds keys, so do not share it. Restoring an old copy of `tasks.json` on a
 device that syncs does not undo newer changes.
 

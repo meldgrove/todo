@@ -11,13 +11,16 @@
     <string name="upcoming">Demnächst</string>
     <string name="no_date">Ohne Datum</string>
     <string name="next_monday">Nächsten Montag</string>
-    <string name="focus_empty">Nichts markiert oder fällig</string>
+    <string name="focus_empty">Nichts markiert, fällig oder begonnen</string>
     <string name="to_do_empty">Keine offenen Aufgaben</string>
     <string name="done_empty">Noch nichts erledigt</string>
     <string name="add_task">Aufgabe hinzufügen</string>
     <string name="add">Hinzufügen</string>
     <string name="title">Titel</string>
     <string name="description">Beschreibung</string>
+    <string name="start">Beginn</string>
+    <string name="from_day">ab %1$s</string>
+    <string name="since_day">seit %1$s</string>
     <string name="due">Fällig</string>
     <string name="star">Markieren</string>
     <string name="unstar">Markierung entfernen</string>

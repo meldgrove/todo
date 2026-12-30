@@ -44,7 +44,7 @@ async function joined(options, files = newFiles()) {
   return files
 }
 
-const add = (files, text) => files.edit((tasks) => Tasks.addTask(tasks, text, "", null, false, Date.now(), Math.random()))
+const add = (files, text) => files.edit((tasks) => Tasks.addTask(tasks, { text }, Date.now(), Math.random()))
 const titles = (files) => Array.from(files.read().tasks, (t) => t.text).sort()
 const link = async (files) => ({ link: (await Hub.pair(files.config())).link })
 const first = () => joined({ hub: HUB, setupKey: SETUP_KEY, reset: true })

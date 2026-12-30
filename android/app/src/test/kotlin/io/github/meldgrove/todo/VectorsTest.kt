@@ -51,6 +51,16 @@ class VectorsTest {
         assertEquals(expected("focus"), ids(tasks.focusGroups(today)))
     }
 
+    @Test fun files() = list("files").forEach {
+        val expected = it.get("read")
+        val read = runCatching { readTasks(it.get("file").toString()) }
+        if (expected is JsonNull) assertTrue("$it", read.exceptionOrNull() is UnreadableFile)
+        else {
+            assertEquals("$it", tasks(expected.get("tasks")), read.getOrThrow().tasks)
+            assertEquals("$it", expected.get("sync"), read.getOrThrow().sync?.let(::syncJson) ?: JsonNull)
+        }
+    }
+
     @Test fun encryption() {
         val crypto = vectors.getValue("crypto")
         val box = Box(crypto.text("key"))
@@ -102,14 +112,14 @@ class VectorsTest {
     @Test fun `a file it can't read completely is refused`() {
         val good = JsonObject(mapOf("version" to JsonPrimitive(2), "tasks" to JsonArray(listOf(taskJson(Task("t1", "Task", createdAt = 1))))))
         assertEquals("Task", readTasks(good.toString()).tasks.single().text)
-        for (bad in listOf("{", "[]", """{"version":4,"tasks":[]}""", """{"version":2}""", """{"version":3,"tasks":[]}""", good.toString().replace("\"Task\"", "\" Task\""))) {
+        for (bad in listOf("{", "[]", """{"version":5,"tasks":[]}""", """{"version":2}""", """{"version":3,"tasks":[]}""", good.toString().replace("\"Task\"", "\" Task\""))) {
             assertTrue(bad, runCatching { readTasks(bad) }.exceptionOrNull() is UnreadableFile)
         }
         assertTrue(readTasks("").tasks.isEmpty())
     }
 
     @Test fun `changing nothing keeps the same list`() {
-        val tasks = emptyList<Task>().add("Task", "", null, false, 1_800_000_000_000, 5)
+        val tasks = emptyList<Task>().add(Task("", "Task", createdAt = 0), 1_800_000_000_000, 5)
         assertTrue(tasks === tasks.edit("${tasks[0].id}x", "New"))
         assertTrue(tasks === tasks.edit(tasks[0].id, " ", ""))
         assertTrue(tasks === tasks.clearDone())

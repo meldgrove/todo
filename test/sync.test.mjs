@@ -58,7 +58,7 @@ class Hub {
   }
 }
 
-const add = (text, id) => (tasks) => T.addTask(tasks, text, "", null, false, NOW, 0.5).map((t, i) => i === 0 ? { ...t, id } : t)
+const add = (text, id) => (tasks) => T.addTask(tasks, { text }, NOW, 0.5).map((t, i) => i === 0 ? { ...t, id } : t)
 const content = (device) => plain(device.tasks).sort((a, b) => a.id < b.id ? -1 : 1)
 
 test("a stamp is later than every one seen, also with a slow clock", () => {
@@ -123,7 +123,7 @@ test("a deleted task stays deleted, also when it was edited later elsewhere", ()
 })
 
 test("turning on sync joins two lists and keeps every task", () => {
-  const task = (id, text) => ({ id, text, description: "", due: null, starred: false, createdAt: NOW, doneAt: null })
+  const task = (id, text) => ({ id, text, description: "", start: null, due: null, starred: false, createdAt: NOW, doneAt: null })
   const hub = new Hub()
   const a = new Device("aaaaaaaa", [task("t1", "On the laptop")])
   const b = new Device("bbbbbbbb", [task("t2", "On the phone")])
@@ -168,14 +168,51 @@ test("fields of a newer version are kept and passed on", () => {
   assert.ok(S.readState(plain(b.sync), b.tasks))
 })
 
+// The tasks file of this device had it run a version without start dates.
+function older(device) {
+  const sync = plain(device.sync)
+  for (const [id, stamps] of Object.entries(sync.stamps)) {
+    const { start, ...first } = stamps
+    if (start !== S.NEVER) sync.extra[id] = { ...sync.extra[id], start: [device.task(id).start, start] }
+    sync.stamps[id] = first
+  }
+  return JSON.stringify({ version: 3, tasks: plain(device.tasks).map(({ start, ...task }) => task), sync })
+}
+
+test("a start date survives a device whose version does not know it yet", () => {
+  const hub = new Hub()
+  const a = new Device("aaaaaaaa")
+  a.edit(add("Task", "t1"), NOW)
+  a.edit(add("Other", "t2"), NOW)
+  hub.sync(a)
+  assert.equal("start" in hub.records.get("t1").record.fields, false)
+  a.edit((t) => T.setStart(t, "t1", "2027-07-01"), NOW + 1000)
+  hub.sync(a)
+  assert.equal(hub.records.get("t1").record.fields.start[0], "2027-07-01")
+
+  // The older version kept the field apart; after its update it is a start date.
+  const file = T.parseStore(older(a))
+  assert.equal(file.ok, true)
+  assert.equal(T.findTask(file.tasks, "t1").start, null)
+  assert.deepEqual(plain(S.readState(file.sync, file.tasks)), plain({ tasks: a.tasks, sync: a.sync }))
+
+  // A record without the field does not take the date away, and is replaced.
+  const { start, ...fields } = plain(hub.records.get("t1").record.fields)
+  hub.records.set("t1", { id: "t1", seq: ++hub.seq, record: { ...plain(hub.records.get("t1").record), fields: { ...fields, text: ["Renamed", `${NOW + 2000}-0000-zzzzzzzz`] } } })
+  hub.sync(a)
+  assert.deepEqual([a.task("t1").text, a.task("t1").start], ["Renamed", "2027-07-01"])
+  assert.equal(hub.records.get("t1").record.fields.start[0], "2027-07-01")
+})
+
 test("records a tasks file could not hold are left out", () => {
   const a = new Device("aaaaaaaa")
-  const good = S.record({ ...T.addTask([], "Task", "", null, false, NOW, 0.5)[0], id: "t1" }, { stamps: { t1: S.firstStamps({ createdAt: NOW, doneAt: null }) }, extra: {} })
+  const good = S.record({ ...T.addTask([], { text: "Task" }, NOW, 0.5)[0], id: "t1" }, { stamps: { t1: S.firstStamps({ createdAt: NOW, doneAt: null, start: null }) }, extra: {} })
   const bad = [null, {}, { ...good, v: 2 }, { ...good, id: "../x" }, { ...good, deleted: "now" },
     { ...good, fields: { ...good.fields, text: ["", good.fields.text[1]] } },
     { ...good, fields: { ...good.fields, text: ["two\nlines", good.fields.text[1]] } },
     { ...good, fields: { ...good.fields, due: ["2027-02-30", good.fields.due[1]] } },
     { ...good, fields: { ...good.fields, due: ["2027-02-28", "9"] } },
+    { ...good, fields: { ...good.fields, start: ["soon", good.fields.due[1]] } },
     { ...good, fields: { text: good.fields.text } }]
   const result = a.merge(bad.map((record, i) => ({ seq: i + 1, record: plain(record) })))
   assert.equal(result.skipped, bad.length)
@@ -184,14 +221,14 @@ test("records a tasks file could not hold are left out", () => {
   assert.equal(a.merge([{ seq: 20, record: plain(good) }]).skipped, 0)
 })
 
-test("the state reads back from the tasks file, version 2 without it", () => {
+test("the state reads back from the tasks file", () => {
   const a = new Device("aaaaaaaa")
   a.edit(add("Task", "t1"), NOW)
   const file = T.parseStore(T.serialize(a.tasks, a.sync))
   assert.equal(file.ok, true)
-  assert.deepEqual(plain(S.readState(file.sync, file.tasks)), plain(a.sync))
-  assert.equal(JSON.parse(T.serialize(a.tasks, a.sync)).version, 3)
-  assert.equal(JSON.parse(T.serialize(a.tasks, null)).version, 2)
+  assert.deepEqual(plain(S.readState(file.sync, file.tasks)), plain({ tasks: a.tasks, sync: a.sync }))
+  assert.equal(JSON.parse(T.serialize(a.tasks, a.sync)).version, 4)
+  assert.equal(JSON.parse(T.serialize(a.tasks, null)).version, 4)
   assert.equal(S.readState({ ...plain(a.sync), device: "no" }, a.tasks), null)
   assert.equal(S.readState({ ...plain(a.sync), stamps: { t1: {} } }, a.tasks), null)
   assert.equal(T.parseStore('{"version":3,"tasks":[]}').ok, false)
@@ -229,7 +266,7 @@ test("devices that edit and sync at random always end up equal", () => {
     const r = random(seed)
     const pick = (list) => list[Math.floor(r() * list.length)]
     let hub = new Hub("one")
-    const shared = Array.from({ length: 3 }, (_, i) => ({ id: `s${i}`, text: `Shared ${i}`, description: "", due: null, starred: false, createdAt: NOW + i, doneAt: null }))
+    const shared = Array.from({ length: 3 }, (_, i) => ({ id: `s${i}`, text: `Shared ${i}`, description: "", start: null, due: null, starred: false, createdAt: NOW + i, doneAt: null }))
     // Two start from copies of one file, one of them edited before sync.
     const devices = [new Device("aaaaaaaa", shared), new Device("bbbbbbbb", shared.map((t, i) => i ? t : { ...t, text: "Edited copy" })), new Device("cccccccc"), new Device("dddddddd")]
     devices.forEach((d) => { d.offset = Math.floor((r() - 0.5) * 100_000) })
@@ -245,7 +282,8 @@ test("devices that edit and sync at random always end up equal", () => {
       else if (action < 0.7) d.edit((t) => T.editTask(t, id, d.task(id).text, `Text ${step}`), now)
       else if (action < 0.78) d.edit((t) => T.setDone(t, id, d.task(id).doneAt === null, now), now)
       else if (action < 0.86) d.edit((t) => T.toggleStar(t, id), now)
-      else if (action < 0.93) d.edit((t) => T.setDue(t, id, pick(["2027-01-01", "2027-02-02", null])), now)
+      else if (action < 0.9) d.edit((t) => T.setDue(t, id, pick(["2027-01-01", "2027-02-02", null])), now)
+      else if (action < 0.93) d.edit((t) => T.setStart(t, id, pick(["2027-01-01", "2027-02-02", null])), now)
       else if (action < 0.98) d.edit((t) => T.removeTask(t, id), now)
       else hub = new Hub(`new ${step}`)
     }

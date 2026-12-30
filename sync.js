@@ -12,7 +12,7 @@
 // Stamps compare as text. A device's next stamp is later than every stamp it
 // has seen, so a wrong clock cannot make a new change lose to an old one.
 //
-// Sync state, stored next to the tasks (tasks file version 3):
+// Sync state, stored next to the tasks (`sync` in the tasks file):
 //   device   this device, as in its stamps
 //   clock    the latest stamp seen
 //   epoch    which hub database cursor and seen belong to, "" before the first
@@ -27,12 +27,20 @@
 // Record, what devices exchange (encrypted) about one task:
 //   { v: 1, id, createdAt, fields: { field: [value, stamp] } }
 //   { v: 1, id, deleted: stamp }
+// A record without one of the ADDED fields comes from a version that does not
+// know it, or nobody has changed it yet.
 
 var RECORD_VERSION = 1
-var FIELDS = ["text", "description", "due", "starred", "doneAt"]
+// In every record.
+var FIRST_FIELDS = ["text", "description", "due", "starred", "doneAt"]
+// Added since, with their value until somebody changes it.
+var ADDED = { start: null }
+var FIELDS = FIRST_FIELDS.concat(Object.keys(ADDED))
 var STAMP = /^\d{13}-[0-9a-f]{4}-[a-z0-9]{8}$/
 // The device in stamps of changes made before sync was turned on.
 var BEFORE_SYNC = "00000000"
+// The stamp of an added field that nobody has changed. Any other is later.
+var NEVER = "0000000000000-0000-00000000"
 // The last time a date can hold.
 var MAX_TIME = 8640000000000000
 
@@ -95,10 +103,11 @@ function has(map, key) {
 // Stamps for a task nobody changed since sync was turned on.
 function firstStamps(task) {
   var created = stamp(task.createdAt, 0, BEFORE_SYNC)
-  return {
-    text: created, description: created, due: created, starred: created,
-    doneAt: task.doneAt === null ? created : stamp(Math.max(task.doneAt, task.createdAt), 0, BEFORE_SYNC)
-  }
+  var stamps = {}
+  FIRST_FIELDS.forEach(function(f) { stamps[f] = created })
+  if (task.doneAt !== null) stamps.doneAt = stamp(Math.max(task.doneAt, task.createdAt), 0, BEFORE_SYNC)
+  for (var f in ADDED) stamps[f] = task[f] === ADDED[f] ? NEVER : stamp(Math.max(task.createdAt, 1), 0, BEFORE_SYNC)
+  return stamps
 }
 
 // The state when sync is turned on for these tasks.
@@ -116,27 +125,58 @@ function isMap(value) {
   return !!value && typeof value === "object" && !Array.isArray(value)
 }
 
-// The state from the tasks file, or null when it is not valid. A task without
-// stamps, added to the file by hand, gets some and is sent.
+// { tasks, sync } from the tasks file, or null when the state is not valid. A
+// task without stamps, added to the file by hand, gets some and is sent.
+// Fields an older version kept in extra move into the tasks.
 function readState(raw, tasks) {
   if (!isMap(raw) || !/^[a-z0-9]{8}$/.test(raw.device) || (raw.clock !== "" && !isStamp(raw.clock))
       || typeof raw.epoch !== "string" || typeof raw.cursor !== "number"
       || !isMap(raw.stamps) || !isMap(raw.extra) || !isMap(raw.deleted) || !isMap(raw.seen) || !isMap(raw.pending)) return null
   var sync = copy(raw)
   sync.stamps = {}
+  sync.extra = copy(raw.extra)
   sync.pending = copy(raw.pending)
+  var list = []
   for (var i = 0; i < tasks.length; i++) {
-    var id = tasks[i].id
+    var task = tasks[i]
+    var id = task.id
     var stamps = raw.stamps[id]
     if (stamps === undefined) {
-      stamps = firstStamps(tasks[i])
+      stamps = firstStamps(task)
       sync.pending[id] = true
-    } else if (!isMap(stamps) || !FIELDS.every(function(f) { return isStamp(stamps[f]) })) {
+    } else if (!isMap(stamps) || !FIRST_FIELDS.every(function(f) { return isStamp(stamps[f]) })) {
       return null
+    } else {
+      stamps = copy(stamps)
+      for (var f in ADDED) {
+        if (stamps[f] === undefined) {
+          stamps[f] = NEVER
+          task = takeExtra(task, stamps, sync.extra, f)
+        } else if (!isStamp(stamps[f])) {
+          return null
+        }
+      }
     }
+    list.push(task)
     sync.stamps[id] = stamps
   }
-  return sync
+  return { tasks: list, sync: sync }
+}
+
+// The task with the value an older version kept for field f, if any.
+function takeExtra(task, stamps, extra, f) {
+  if (!extra[task.id] || !has(extra[task.id], f)) return task
+  var kept = extra[task.id][f]
+  var rest = copy(extra[task.id])
+  delete rest[f]
+  if (Object.keys(rest).length > 0) extra[task.id] = rest
+  else delete extra[task.id]
+  var raw = copy(task)
+  raw[f] = kept[0]
+  var next = Tasks.normalizeTask(raw)
+  if (!next || !Tasks.readsBack(raw, next)) return task
+  stamps[f] = kept[1]
+  return next
 }
 
 // ---- changes made here ------------------------------------------------------
@@ -158,7 +198,7 @@ function changed(before, after, sync, now) {
     var touched = false
     FIELDS.forEach(function(f) {
       if (was && was[f] === t[f]) return
-      mine[f] = clock
+      mine[f] = !was && has(ADDED, f) && t[f] === ADDED[f] ? NEVER : clock
       touched = true
     })
     if (!touched) return
@@ -182,7 +222,10 @@ function changed(before, after, sync, now) {
 
 function record(task, sync) {
   var fields = copy(sync.extra[task.id] || {})
-  FIELDS.forEach(function(f) { fields[f] = [task[f], sync.stamps[task.id][f]] })
+  FIELDS.forEach(function(f) {
+    var stamp = sync.stamps[task.id][f]
+    if (stamp !== NEVER || !has(ADDED, f)) fields[f] = [task[f], stamp]
+  })
   return { v: RECORD_VERSION, id: task.id, createdAt: task.createdAt, fields: fields }
 }
 
@@ -208,7 +251,7 @@ function isRecord(rec) {
     var field = rec.fields[f]
     if (!Array.isArray(field) || field.length !== 2 || field[0] === undefined || !isStamp(field[1])) return false
   }
-  if (!FIELDS.every(function(f) { return has(rec.fields, f) })) return false
+  if (!FIRST_FIELDS.every(function(f) { return has(rec.fields, f) })) return false
   var raw = taskOf(rec)
   if (raw.createdAt > MAX_TIME || raw.doneAt > MAX_TIME) return false
   var task = Tasks.normalizeTask(raw)
@@ -217,8 +260,13 @@ function isRecord(rec) {
 
 function taskOf(rec) {
   var task = { id: rec.id, createdAt: rec.createdAt }
-  FIELDS.forEach(function(f) { task[f] = rec.fields[f][0] })
+  FIELDS.forEach(function(f) { task[f] = fieldOf(rec, f)[0] })
   return task
+}
+
+// [value, stamp]
+function fieldOf(rec, f) {
+  return has(rec.fields, f) ? rec.fields[f] : [ADDED[f], NEVER]
 }
 
 // ---- the hub ----------------------------------------------------------------
@@ -320,7 +368,7 @@ function merge(tasks, sync, changes) {
       added.push(id)
       touched = true
       next.stamps[id] = {}
-      FIELDS.forEach(function(f) { next.stamps[id][f] = rec.fields[f][1] })
+      FIELDS.forEach(function(f) { next.stamps[id][f] = fieldOf(rec, f)[1] })
       var others = unknownFields(rec.fields)
       if (Object.keys(others).length > 0) next.extra[id] = others
       delete next.pending[id]
@@ -333,7 +381,7 @@ function merge(tasks, sync, changes) {
     var stamps = copy(next.stamps[id])
     var differs = false
     FIELDS.forEach(function(f) {
-      var theirs = rec.fields[f]
+      var theirs = fieldOf(rec, f)
       if (theirs[1] > stamps[f] || (theirs[1] === stamps[f] && outranks(theirs[0], task[f]))) {
         if (task[f] !== theirs[0]) differs = true
         task[f] = theirs[0]

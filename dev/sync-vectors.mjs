@@ -41,7 +41,7 @@ function story(seed) {
   const devices = ["aaaaaaaa", "bbbbbbbb", "cccccccc"].map((name, d) => {
     let tasks = []
     for (let i = 0; i < pick(4); i++) {
-      tasks = tasks.concat([{ id: `t${pick(6)}`, text: `Before ${pick(3)}`, description: "", due: null, starred: pick(2) === 1, createdAt: START - pick(5) * 1000, doneAt: pick(4) === 0 ? START - pick(3) * 1000 : null }])
+      tasks = tasks.concat([{ id: `t${pick(6)}`, text: `Before ${pick(3)}`, description: "", start: pick(4) === 0 ? "2027-01-20" : null, due: null, starred: pick(2) === 1, createdAt: START - pick(5) * 1000, doneAt: pick(4) === 0 ? START - pick(3) * 1000 : null }])
         .filter((t, n, all) => all.findIndex((o) => o.id === t.id) === n)
     }
     const sync = Sync.start(tasks, name)
@@ -61,19 +61,22 @@ function story(seed) {
     if (pick(2) === 0) {
       const id = tasks.length > 0 ? tasks[pick(tasks.length)].id : ""
       const next = [
-        () => [{ id: `n${i}`, text: `New ${i}`, description: "", due: null, starred: false, createdAt: now + drift, doneAt: null }].concat(tasks),
+        () => [{ id: `n${i}`, text: `New ${i}`, description: "", start: pick(4) === 0 ? "2027-01-20" : null, due: null, starred: false, createdAt: now + drift, doneAt: null }].concat(tasks),
         () => Tasks.editTask(tasks, id, `Title ${pick(4)}`, `Note ${pick(4)}`),
         () => Tasks.setDue(tasks, id, `2027-01-0${1 + pick(9)}`),
+        () => Tasks.setStart(tasks, id, `2027-01-0${1 + pick(9)}`),
         () => Tasks.toggleStar(tasks, id),
         () => Tasks.setDone(tasks, id, pick(3) > 0, now + drift),
         () => Tasks.removeTask(tasks, id)
-      ][pick(6)]()
+      ][pick(7)]()
       record("change", d, { now: now + drift, tasks: next }, { tasks: next, sync: Sync.changed(tasks, next, sync, now + drift) })
       continue
     }
     record("connect", d, { epoch: "hub" }, { tasks, sync: Sync.connected(sync, "hub") })
     let changes = plain([...hub.records.values()].filter((r) => r.seq > devices[d].sync.cursor).sort((a, b) => a.seq - b.seq))
-    // Sometimes a field of a newer version, a broken record, or one twice.
+    // Sometimes a record from a version that has no start dates, a field of a
+    // newer version, a broken record, or one twice.
+    if (changes.length > 0 && pick(5) === 0 && changes[0].record.fields) delete changes[0].record.fields.start
     if (changes.length > 0 && pick(4) === 0 && changes[0].record.fields) changes[0].record.fields.color = [["red", 1.5, null, { a: true }][pick(4)], `${now}-0000-zzzzzzzz`]
     if (pick(6) === 0) changes.push({ seq: hub.seq, record: null })
     if (changes.length > 0 && pick(6) === 0) changes.push(changes[0])
@@ -108,7 +111,7 @@ const records = [
   { ...good, createdAt: -1 }, { ...good, createdAt: 1.5 }, { ...good, createdAt: "1" }, { ...good, createdAt: 8640000000000001 }, { ...good, createdAt: null },
   { ...good, fields: [] }, { ...good, fields: {} }, field("text", ["", stamp]), field("text", [" x", stamp]), field("text", ["x".repeat(1001), stamp]),
   field("text", ["x", "yesterday"]), field("text", ["x"]), field("text", null), field("description", ["a\r\nb", stamp]), field("description", ["a\nb", stamp]),
-  field("due", ["2027-02-30", stamp]), field("due", ["2027-02-28", stamp]), field("starred", ["yes", stamp]), field("starred", [null, stamp]), field("doneAt", [0, stamp]),
+  field("due", ["2027-02-30", stamp]), field("due", ["2027-02-28", stamp]), field("start", ["2027-02-30", stamp]), field("start", ["2027-02-28", stamp]), field("start", [null, stamp]), field("starred", ["yes", stamp]), field("starred", [null, stamp]), field("doneAt", [0, stamp]),
   field("doneAt", [START, stamp]), field("doneAt", [1.5, stamp]), field("color", ["red", stamp]), field("color", ["red", "no"]),
   { v: 1, id: "t1", deleted: stamp }, { v: 1, id: "t1", deleted: "no" }, { v: 1, id: "t1", deleted: null }, null, [], "t1"
 ]
@@ -117,11 +120,35 @@ const TODAY = "2027-01-15"
 function views() {
   const pick = random(7)
   const tasks = [...Array(60).keys()].map((i) => ({
-    id: `t${i}`, text: `Task ${i}`, description: "", due: pick(4) === 0 ? null : Tasks.addDays(TODAY, pick(12) - 5), starred: pick(5) === 0,
+    id: `t${i}`, text: `Task ${i}`, description: "", start: pick(3) === 0 ? Tasks.addDays(TODAY, pick(12) - 5) : null,
+    due: pick(4) === 0 ? null : Tasks.addDays(TODAY, pick(12) - 5), starred: pick(5) === 0,
     createdAt: START + pick(10), doneAt: pick(3) === 0 ? START + i * 1000 : null
   }))
   const ids = (sections) => sections.map((s) => ({ key: s.key, tasks: s.tasks.map((t) => t.id) }))
   return { today: TODAY, tasks, open: ids(Tasks.openSections(tasks, TODAY)), focus: ids(Tasks.focusSections(tasks, TODAY)) }
+}
+
+// Tasks files of this version and those before, and what they are read as.
+function files() {
+  const old = (id, more) => ({ id, text: id, description: "", due: null, starred: false, createdAt: START, doneAt: null, ...more })
+  const stamps = Object.fromEntries(["text", "description", "due", "starred", "doneAt"].map((f) => [f, `${START}-0000-aaaaaaaa`]))
+  const kept = (value, n) => [value, `${START + n}-0000-bbbbbbbb`]
+  const sync = {
+    device: "aaaaaaaa", clock: `${START + 5}-0000-bbbbbbbb`, epoch: "hub", cursor: 3, stamps: { t1: stamps, t2: stamps, t3: stamps },
+    extra: { t1: { start: kept("2027-07-01", 5), color: kept("red", 4) }, t2: { start: kept(null, 3) }, t3: { start: kept("soon", 2) } },
+    deleted: {}, seen: { t1: 1, t2: 2, t3: 3 }, pending: {}
+  }
+  return [
+    { version: 1, tasks: [{ id: "t1", text: "t1", createdAt: 7 }] },
+    { version: 2, tasks: [old("t1", { due: "2027-01-05" })] },
+    { version: 3, tasks: [old("t1"), old("t2"), old("t3")], sync },
+    { version: 4, tasks: [old("t1", { start: "2027-01-05" })] },
+    { version: 4, tasks: [old("t1", { color: "red" })] },
+    { version: 5, tasks: [] }
+  ].map((file) => {
+    const read = Tasks.parseStore(JSON.stringify(file))
+    return { file, read: !read.ok ? null : read.sync ? Sync.readState(read.sync, read.tasks) : { tasks: read.tasks, sync: null } }
+  })
 }
 
 // blobs: made once, since every encryption uses new random numbers.
@@ -138,6 +165,7 @@ export function vectors(blobs) {
       .map(([clock, now]) => ({ clock, now, device: "bbbbbbbb", next: Sync.nextStamp(clock, now, "bbbbbbbb") })),
     records: records.map((record) => ({ record, valid: Sync.isRecord(record) })),
     views: views(),
+    files: files(),
     crypto: { key: LIST_KEY, check: box.check, ids: ["t1", "demo5", "A_-z"].map((id) => [id, box.hubId(id)]), blobs },
     stories: [1, 2, 3, 4].map(story)
   })

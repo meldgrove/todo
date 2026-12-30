@@ -19,7 +19,7 @@ const NOW = new Date(2026, 10, 14, 9, 30).getTime() // Sat 14 Nov 2026, 09:30
 const TODAY = "2026-11-14"
 
 function task(over) {
-  return { id: "a", text: "Task", description: "", due: null, starred: false, createdAt: 1, doneAt: null, ...over }
+  return { id: "a", text: "Task", description: "", start: null, due: null, starred: false, createdAt: 1, doneAt: null, ...over }
 }
 
 test("date keys are local calendar days and reject impossible dates", () => {
@@ -76,7 +76,7 @@ test("parseStore accepts an empty file and refuses what it cannot read", () => {
   assert.equal(T.parseStore("[]").ok, false)
   assert.equal(T.parseStore('{"version":3,"tasks":[]}').ok, false)
   assert.equal(T.parseStore('{"version":1,"tasks":{}}').ok, false)
-  assert.equal(T.parseStore('{"version":4,"tasks":[]}').error, "unsupported format version 4")
+  assert.equal(T.parseStore('{"version":5,"tasks":[]}').error, "unsupported format version 5")
   // Errors are sent in error reports, so file content stays out of them.
   assert.equal(T.parseStore('{"version":{"text":"Private task"},"tasks":[]}').error, "unsupported format version")
 })
@@ -84,12 +84,12 @@ test("parseStore accepts an empty file and refuses what it cannot read", () => {
 test("parseStore refuses a file with any task it cannot read back exactly", () => {
   const good = {
     id: "a", text: "Call the bank", description: "Ask about the fee.\n\nAccount ending 4711",
-    due: "2026-11-20", starred: true, createdAt: 5, doneAt: null
+    start: "2026-11-10", due: "2026-11-20", starred: true, createdAt: 5, doneAt: null
   }
-  const file = (...tasks) => JSON.stringify({ version: 2, tasks })
+  const file = (...tasks) => JSON.stringify({ version: 4, tasks })
   assert.deepEqual(plain(T.parseStore(file(good))).tasks, [good])
   assert.deepEqual(plain(T.parseStore(file({ id: "b", text: "Short", createdAt: 7 }))).tasks, [
-    { id: "b", text: "Short", description: "", due: null, starred: false, createdAt: 7, doneAt: null }
+    { id: "b", text: "Short", description: "", start: null, due: null, starred: false, createdAt: 7, doneAt: null }
   ])
   const bad = [
     "not an object",
@@ -100,6 +100,7 @@ test("parseStore refuses a file with any task it cannot read back exactly", () =
     { ...good, description: "Ask about the fee.\n" },
     { ...good, description: "Line one\r\nLine two" },
     { ...good, due: "2026-02-30" },
+    { ...good, start: "2026-02-30" },
     { ...good, starred: "yes" },
     { ...good, createdAt: -1 },
     { ...good, doneAt: "x" }
@@ -110,6 +111,8 @@ test("parseStore refuses a file with any task it cannot read back exactly", () =
     assert.equal(result.error, "task 2 is not valid")
   }
   assert.equal(T.parseStore(file(good, { ...good, text: "Duplicate id" })).ok, false)
+  // Saving would drop what a newer version added.
+  assert.equal(T.parseStore(file(good, { ...good, id: "b", color: "red" })).error, "made by a newer version of To Do")
 })
 
 test("serialize round-trips through parseStore", () => {
@@ -118,12 +121,12 @@ test("serialize round-trips through parseStore", () => {
   assert.deepEqual(parsed.tasks, tasks)
 })
 
-test("a version 1 file reads with empty descriptions and saves as version 2", () => {
+test("a version 1 file reads with empty descriptions and saves as version 4", () => {
   const v1 = JSON.stringify({ version: 1, tasks: [{ id: "a", text: "Old task", due: null, starred: false, createdAt: 3, doneAt: null }] })
   const parsed = plain(T.parseStore(v1))
   assert.equal(parsed.ok, true)
   assert.equal(parsed.tasks[0].description, "")
-  assert.equal(JSON.parse(T.serialize(parsed.tasks)).version, 2)
+  assert.equal(JSON.parse(T.serialize(parsed.tasks)).version, 4)
 })
 
 test("descriptions keep their lines and lose only line-ending and edge whitespace", () => {
@@ -161,7 +164,7 @@ test("editTask changes title and description and returns the same list when noth
 
 test("addTask puts a clean new task first and ignores empty text", () => {
   const before = [task({ id: "old" })]
-  const after = plain(T.addTask(before, "  Buy milk ", " Oat, 2 l\r\n", "2026-11-15", false, NOW, 0.5))
+  const after = plain(T.addTask(before, { text: "  Buy milk ", description: " Oat, 2 l\r\n", due: "2026-11-15", starred: false }, NOW, 0.5))
   assert.equal(after.length, 2)
   assert.equal(after[0].text, "Buy milk")
   assert.equal(after[0].description, "Oat, 2 l")
@@ -170,15 +173,15 @@ test("addTask puts a clean new task first and ignores empty text", () => {
   assert.equal(after[0].doneAt, null)
   assert.equal(after[0].createdAt, NOW)
   assert.match(after[0].id, /^[A-Za-z0-9_-]+$/)
-  assert.equal(T.addTask(before, "   ", "A description alone is not a task", null, false, NOW, 0.5), before)
-  assert.equal(plain(T.addTask([], "No date", "", "tomorrow", false, NOW, 0.1))[0].due, null)
-  assert.equal(plain(T.addTask([], "No description", undefined, null, false, NOW, 0.1))[0].description, "")
+  assert.equal(T.addTask(before, { text: "   ", description: "A description alone is not a task", due: null, starred: false }, NOW, 0.5), before)
+  assert.equal(plain(T.addTask([], { text: "No date", description: "", due: "tomorrow", starred: false }, NOW, 0.1))[0].due, null)
+  assert.equal(plain(T.addTask([], { text: "No description", description: undefined, due: null, starred: false }, NOW, 0.1))[0].description, "")
 })
 
 test("addTask stars the new task only when asked to", () => {
-  assert.equal(plain(T.addTask([], "Starred", "", null, true, NOW, 0.5))[0].starred, true)
-  assert.equal(plain(T.addTask([], "Truthy", "", null, "yes", NOW, 0.5))[0].starred, false)
-  assert.equal(plain(T.addTask([], "Left out", "", null, undefined, NOW, 0.5))[0].starred, false)
+  assert.equal(plain(T.addTask([], { text: "Starred", description: "", due: null, starred: true }, NOW, 0.5))[0].starred, true)
+  assert.equal(plain(T.addTask([], { text: "Truthy", description: "", due: null, starred: "yes" }, NOW, 0.5))[0].starred, false)
+  assert.equal(plain(T.addTask([], { text: "Left out", description: "", due: null, starred: undefined }, NOW, 0.5))[0].starred, false)
 })
 
 test("operations return new lists and leave the input alone", () => {
@@ -237,6 +240,36 @@ test("open tasks: starred first, then by due date", () => {
   assert.deepEqual(rows[0], { kind: "header", key: "starred", title: "Starred", count: 3 })
   assert.equal(rows[1].kind, "task")
   assert.equal(rows[1].task.id, "starOverdue")
+})
+
+test("a task comes up when it starts or is due, whichever is first", () => {
+  const tasks = [
+    task({ id: "started", start: "2026-11-02", due: "2026-12-31" }),
+    task({ id: "startsToday", start: TODAY }),
+    task({ id: "dueToday", start: "2026-11-01", due: TODAY }),
+    task({ id: "late", start: "2026-11-01", due: "2026-11-13" }),
+    task({ id: "tomorrow", start: "2026-11-15", due: "2026-11-30" }),
+    task({ id: "july", start: "2027-07-01", due: "2027-07-31" }),
+    task({ id: "due", due: "2027-06-01" }),
+    task({ id: "dueBeforeStart", start: "2027-07-01", due: "2027-05-01" }),
+    task({ id: "starLater", starred: true, start: "2027-07-01" })
+  ]
+  const sections = (list) => plain(list).map((s) => [s.key, s.tasks.map((t) => t.id)])
+  assert.deepEqual(sections(T.openSections(tasks, TODAY)), [
+    ["starred", ["starLater"]],
+    ["overdue", ["late"]],
+    ["today", ["dueToday", "started", "startsToday"]],
+    ["tomorrow", ["tomorrow"]],
+    ["upcoming", ["dueBeforeStart", "due", "july"]]
+  ])
+  assert.deepEqual(sections(T.focusSections(tasks, TODAY)).map(([key]) => key), ["starred", "overdue", "today"])
+  assert.equal(T.countFocus(tasks, TODAY), 5)
+})
+
+test("start labels", () => {
+  const labels = { "2026-11-13": "since yesterday", "2026-11-02": "since 2 Nov", [TODAY]: "from today", "2026-11-15": "from tomorrow", "2026-11-20": "from Fri", "2027-07-01": "from 1 Jul 2027" }
+  for (const [start, label] of Object.entries(labels)) assert.equal(T.startLabel(start, TODAY), label)
+  assert.equal(T.startLabel(null, TODAY), "")
 })
 
 test("focus: only open tasks that are starred, overdue, or due today", () => {

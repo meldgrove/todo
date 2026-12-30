@@ -19,8 +19,8 @@ have to be online at the same time.
 
 ## Which change wins
 
-Each field of a task (`text`, `description`, `due`, `starred`, `doneAt`)
-carries a stamp of its last change:
+Each field of a task (`text`, `description`, `start`, `due`, `starred`,
+`doneAt`) carries a stamp of its last change:
 
     1800000000000-0000-k3v9x2ab
     ms since 1970 counter device
@@ -36,15 +36,17 @@ carries a stamp of its last change:
   both sides. Tasks from before have stamps of when they were created or done,
   with the device `00000000`. Equal stamps with different values (copies of
   one tasks file) are settled the same way everywhere (`outranks`).
-- **Newer versions may add fields.** A version that does not know a field
-  keeps and returns it. A record it cannot read is skipped, not deleted.
+- **Newer versions may add fields**, as they did with `start`. A version that
+  does not know a field keeps and returns it. After an update it uses what it
+  kept. A record without an added field says nobody has set it; any value
+  somebody set wins over that. A record it cannot read is skipped, not deleted.
 
 ## Tasks file
 
-Before sync is turned on, the file stays in version 2. Turning it on copies
-the file to `tasks-before-sync.json` and changes it to version 3, which adds
-the state described at the top of `sync.js`. Versions of To Do without sync
-refuse a version 3 file. When a device that syncs finds no state in the file
+The file is saved in version 4. Turning sync on copies it to
+`tasks-before-sync.json` and adds the state described at the top of
+`sync.js`. Files of versions 1 to 3 are read and saved as version 4, which
+older versions of To Do refuse: they would drop the fields they do not know. When a device that syncs finds no state in the file
 (it was moved away, or the copy put back), it starts a new one, as if sync was
 just turned on: the tasks of both sides are kept.
 

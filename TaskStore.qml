@@ -47,8 +47,8 @@ Item {
       fail("unreadable-file", "Can't read " + filePath + " (" + result.error + "). Changes are not saved until the file is fixed or moved away.", result.error)
       return
     }
-    var state = result.sync ? Sync.readState(result.sync, result.tasks) : null
-    if (result.sync && !state) {
+    var file = result.sync ? Sync.readState(result.sync, result.tasks) : { tasks: result.tasks, sync: null }
+    if (!file) {
       fail("unreadable-file", "Can't read " + filePath + " (sync state is not valid). Changes are not saved until the file is fixed or moved away.", "sync state")
       return
     }
@@ -57,12 +57,12 @@ Item {
     error = ""
     if (first || !sync) {
       lastText = text
-      tasks = result.tasks
-      sync = state
+      tasks = file.tasks
+      sync = file.sync
       return
     }
     // The file changed outside To Do: take over what is newer in it.
-    var adopted = Sync.adopt(tasks, sync, { tasks: result.tasks, sync: state }, Date.now())
+    var adopted = Sync.adopt(tasks, sync, file, Date.now())
     save(adopted.tasks, adopted.sync)
     changedHere()
   }
@@ -109,16 +109,18 @@ Item {
     })
   }
 
-  // Returns the new task's id, or "" when nothing was added.
-  function add(text, description, due, starred) {
+  // draft: as for Tasks.addTask. Returns the new task's id, or "" when
+  // nothing was added.
+  function add(draft) {
     return run("add", function() {
-      var next = Tasks.addTask(tasks, text, description, due, starred, Date.now(), Math.random())
+      var next = Tasks.addTask(tasks, draft, Date.now(), Math.random())
       return next !== tasks && commit(next) ? next[0].id : ""
     })
   }
   function setDone(id, done) { return run("setDone", function() { return commit(Tasks.setDone(tasks, id, done, Date.now())) }) }
   function toggleStar(id) { return run("toggleStar", function() { return commit(Tasks.toggleStar(tasks, id)) }) }
   function setDue(id, due) { return run("setDue", function() { return commit(Tasks.setDue(tasks, id, due)) }) }
+  function setStart(id, start) { return run("setStart", function() { return commit(Tasks.setStart(tasks, id, start)) }) }
   function edit(id, text, description) { return run("edit", function() { return commit(Tasks.editTask(tasks, id, text, description)) }) }
   function remove(id) { return run("remove", function() { return commit(Tasks.removeTask(tasks, id)) }) }
   function clearDone() { return run("clearDone", function() { return commit(Tasks.clearDone(tasks)) }) }

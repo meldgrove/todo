@@ -6,7 +6,7 @@ import qs.Commons as Commons
 import qs.Ui as Ui
 import "tasks.js" as Tasks
 
-// Due date picker: a field for a typed date, quick choices, and a month
+// Date picker: a field for a typed date, quick choices, and a month
 // calendar. Emits picked("") for "No date". Works from the keyboard: arrows
 // move the highlighted day, a typed date ("fri", "15 jan") or 1-6 for a quick
 // choice highlights that one, and Enter picks it.
@@ -17,6 +17,8 @@ import "tasks.js" as Tasks
 Popup {
   id: picker
 
+  // What the date is for, shown in the empty field.
+  property string purpose: "Due"
   property string today: Tasks.dateKey(new Date())
   property string selected: ""
   // The highlighted day: Enter picks it. Arrow keys move it, hovering sets it.
@@ -73,7 +75,7 @@ Popup {
     Math.floor(((opensBelow ? roomBelow : roomAbove) - chromeHeight) / 6),
     Math.floor((boundsRect.width - chromeWidth) / 7)))
 
-  signal picked(string due)
+  signal picked(string date)
 
   function clamp(value, low, high) {
     return Math.max(low, Math.min(value, high))
@@ -199,7 +201,7 @@ Popup {
       // The buttons and the calendar set the width.
       Layout.preferredWidth: 0
       focus: true
-      placeholderText: "fri, 15 jan, in 3 days"
+      placeholderText: picker.purpose + ": fri, 15 jan, in 3 days"
       // Dim until it is a date.
       foreground: text === "" || picker.typedKey !== null ? picker.foreground : Util.alpha(picker.foreground, 0.55)
       accent: picker.accent

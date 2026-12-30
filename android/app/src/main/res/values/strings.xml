@@ -12,13 +12,16 @@
     <string name="upcoming">Upcoming</string>
     <string name="no_date">No date</string>
     <string name="next_monday">Next Monday</string>
-    <string name="focus_empty">Nothing starred or due</string>
+    <string name="focus_empty">Nothing starred, due, or started</string>
     <string name="to_do_empty">No open tasks</string>
     <string name="done_empty">Nothing done yet</string>
     <string name="add_task">Add task</string>
     <string name="add">Add</string>
     <string name="title">Title</string>
     <string name="description">Description</string>
+    <string name="start">Start</string>
+    <string name="from_day">from %1$s</string>
+    <string name="since_day">since %1$s</string>
     <string name="due">Due</string>
     <string name="star">Star</string>
     <string name="unstar">Remove star</string>

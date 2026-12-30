@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -108,15 +109,18 @@ fun Screens(app: TodoApp) {
 }
 
 /** The task being typed. It stays when the sheet closes without adding it. */
-private class NewTask(title: String = "", description: String = "", due: LocalDate? = null, starred: Boolean = false) {
+private class NewTask(title: String = "", description: String = "", start: LocalDate? = null, due: LocalDate? = null, starred: Boolean = false) {
     var title by mutableStateOf(title)
     var description by mutableStateOf(description)
+    var start by mutableStateOf(start)
     var due by mutableStateOf(due)
     var starred by mutableStateOf(starred)
 
+    fun draft() = Task("", title, description, start?.toString(), due?.toString(), starred, createdAt = 0)
+
     companion object {
-        val saver = listSaver<NewTask, Any?>({ listOf(it.title, it.description, it.due, it.starred) }) {
-            NewTask(it[0] as String, it[1] as String, it[2] as LocalDate?, it[3] as Boolean)
+        val saver = listSaver<NewTask, Any?>({ listOf(it.title, it.description, it.start, it.due, it.starred) }) {
+            NewTask(it[0] as String, it[1] as String, it[2] as LocalDate?, it[3] as LocalDate?, it[4] as Boolean)
         }
     }
 }
@@ -210,9 +214,9 @@ private fun ListScreen(app: TodoApp, list: TaskList, today: LocalDate, onOpen: (
     }
 
     if (adding) AddSheet(new, today, onClose = { adding = false }) {
-        val task = new
+        val draft = new.draft()
         new = NewTask()
-        app.edit { it.add(task.title, task.description, task.due, task.starred, System.currentTimeMillis(), Random.nextInt()) }
+        app.edit { it.add(draft, System.currentTimeMillis(), Random.nextInt()) }
     }
     if (clearing) Confirm(R.string.clear_title, stringResource(R.string.delete_text), R.string.delete, onClose = { clearing = false }) { app.edit { it.clearDone() } }
 }
@@ -244,20 +248,27 @@ private fun TaskRow(task: Task, today: LocalDate, onOpen: () -> Unit, onTick: ()
         Checkbox(!task.open, { onTick() }, Modifier.semantics { contentDescription = "$markDone: ${task.text}" })
         Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
             Text(task.text, maxLines = 2, overflow = TextOverflow.Ellipsis, color = if (task.open) Color.Unspecified else MaterialTheme.colorScheme.onSurfaceVariant)
-            val day = task.dueDate
-            if (day != null) Text(
-                dayLabel(day, today),
-                color = when {
-                    !task.open || day > today -> MaterialTheme.colorScheme.onSurfaceVariant
-                    day == today -> MaterialTheme.colorScheme.primary
-                    else -> MaterialTheme.colorScheme.error
-                },
-                style = MaterialTheme.typography.bodySmall,
-            )
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                // Once a task has started, only its due date matters.
+                task.startDate?.takeIf { task.open && it > today }?.let { Detail(startLabel(it, today)) }
+                task.dueDate?.let { day ->
+                    Detail(
+                        dayLabel(day, today),
+                        when {
+                            !task.open || day > today -> MaterialTheme.colorScheme.onSurfaceVariant
+                            day == today -> MaterialTheme.colorScheme.primary
+                            else -> MaterialTheme.colorScheme.error
+                        },
+                    )
+                }
+            }
         }
         if (task.open) StarButton(task.starred, onStar)
     }
 }
+
+@Composable
+private fun Detail(text: String, color: Color = MaterialTheme.colorScheme.onSurfaceVariant) = Text(text, color = color, style = MaterialTheme.typography.bodySmall)
 
 @Composable
 fun StarButton(starred: Boolean, onClick: () -> Unit) = IconButton(onClick) {
@@ -319,9 +330,11 @@ private fun AddSheet(new: NewTask, today: LocalDate, onClose: () -> Unit, onAdd:
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
             )
             Row(Modifier.fillMaxWidth().padding(8.dp), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
-                DueButton(new.due, today) { new.due = it }
-                StarButton(new.starred) { new.starred = !new.starred }
-                Box(Modifier.weight(1f))
+                Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
+                    StarButton(new.starred) { new.starred = !new.starred }
+                    StartButton(new.start, today) { new.start = it }
+                    DueButton(new.due, today) { new.due = it }
+                }
                 Button(::add, enabled = ready) { Text(stringResource(R.string.add)) }
             }
         }

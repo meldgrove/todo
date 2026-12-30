@@ -1,7 +1,9 @@
 package io.github.meldgrove.todo
 
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -137,10 +139,12 @@ fun TaskScreen(app: TodoApp, task: Task, today: LocalDate, onBack: () -> Unit) {
                 textStyle = MaterialTheme.typography.headlineSmall, colors = plainField(), placeholder = { Text(stringResource(R.string.title)) },
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
             )
-            Row(Modifier.padding(horizontal = 8.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-                Checkbox(!task.open, { done -> app.edit { it.setDone(id, done, System.currentTimeMillis()) } })
-                Text(stringResource(R.string.done))
-                Spacer(Modifier.width(8.dp))
+            FlowRow(Modifier.padding(horizontal = 8.dp), Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(!task.open, { done -> app.edit { it.setDone(id, done, System.currentTimeMillis()) } })
+                    Text(stringResource(R.string.done))
+                }
+                StartButton(task.startDate, today, enabled = task.open) { day -> app.edit { it.setStart(id, day) } }
                 DueButton(task.dueDate, today, enabled = task.open) { day -> app.edit { it.setDue(id, day) } }
             }
             TextField(
@@ -159,17 +163,25 @@ fun TaskScreen(app: TodoApp, task: Task, today: LocalDate, onBack: () -> Unit) {
 /** A day as the calendar counts it. */
 private fun millis(day: LocalDate) = day.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
 
-/** The due date, with the usual days at hand and a calendar for the others. */
+@Composable
+fun StartButton(start: LocalDate?, today: LocalDate, enabled: Boolean = true, onPick: (LocalDate?) -> Unit) =
+    DateButton(start, today, R.drawable.ic_start, start?.let { startLabel(it, today) } ?: stringResource(R.string.start), enabled, onPick)
+
+@Composable
+fun DueButton(due: LocalDate?, today: LocalDate, enabled: Boolean = true, onPick: (LocalDate?) -> Unit) =
+    DateButton(due, today, R.drawable.ic_date, due?.let { dayLabel(it, today) } ?: stringResource(R.string.due), enabled, onPick)
+
+/** A date, with the usual days at hand and a calendar for the others. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DueButton(due: LocalDate?, today: LocalDate, enabled: Boolean = true, onPick: (LocalDate?) -> Unit) {
+private fun DateButton(date: LocalDate?, today: LocalDate, @DrawableRes icon: Int, label: String, enabled: Boolean, onPick: (LocalDate?) -> Unit) {
     var menu by rememberSaveable { mutableStateOf(false) }
     var calendar by rememberSaveable { mutableStateOf(false) }
     Column {
         OutlinedButton(onClick = { menu = true }, enabled = enabled) {
-            SmallIcon(R.drawable.ic_date)
+            SmallIcon(icon)
             Spacer(Modifier.width(8.dp))
-            Text(due?.let { dayLabel(it, today) } ?: stringResource(R.string.due))
+            Text(label)
         }
         DropdownMenu(menu, onDismissRequest = { menu = false }) {
             @Composable
@@ -178,11 +190,11 @@ fun DueButton(due: LocalDate?, today: LocalDate, enabled: Boolean = true, onPick
             Choice(stringResource(R.string.tomorrow), today.plusDays(1))
             Choice(stringResource(R.string.next_monday), today.with(TemporalAdjusters.next(DayOfWeek.MONDAY)))
             DropdownMenuItem({ Text(stringResource(R.string.pick_date)) }, onClick = { menu = false; calendar = true })
-            if (due != null) Choice(stringResource(R.string.no_date), null)
+            if (date != null) Choice(stringResource(R.string.no_date), null)
         }
     }
     if (calendar) {
-        val state = rememberDatePickerState(millis(due ?: today))
+        val state = rememberDatePickerState(millis(date ?: today))
         var typed by rememberSaveable { mutableStateOf("") }
         // The day selected before, or by typing.
         var shown by rememberSaveable { mutableStateOf(state.selectedDateMillis) }

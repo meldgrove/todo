@@ -10,18 +10,23 @@ import java.time.temporal.ChronoUnit
 const val MAX_TITLE = 1000
 const val MAX_DESCRIPTION = 10000
 
-/** due is a local day "YYYY-MM-DD"; createdAt and doneAt are ms since 1970. */
+/** start and due are local days "YYYY-MM-DD"; createdAt and doneAt are ms since 1970. */
 data class Task(
     val id: String,
     val text: String,
     val description: String = "",
+    val start: String? = null,
     val due: String? = null,
     val starred: Boolean = false,
     val createdAt: Long,
     val doneAt: Long? = null,
 ) {
     val open get() = doneAt == null
+    val startDate: LocalDate? get() = start?.let(LocalDate::parse)
     val dueDate: LocalDate? get() = due?.let(LocalDate::parse)
+
+    /** When it starts or is due, whichever is first. */
+    val planned: LocalDate? get() = listOfNotNull(startDate, dueDate).minOrNull()
 }
 
 // What JavaScript's trim() takes away; Kotlin's differs.
@@ -62,11 +67,12 @@ private fun List<Task>.change(id: String, change: (Task) -> Task): List<Task> {
     return if (new == this[at]) this else toMutableList().also { it[at] = new }
 }
 
-fun List<Task>.add(title: String, description: String, due: LocalDate?, starred: Boolean, now: Long, random: Int): List<Task> {
-    val text = cleanTitle(title)
+/** The draft's id and time are not used. */
+fun List<Task>.add(draft: Task, now: Long, random: Int): List<Task> {
+    val text = cleanTitle(draft.text)
     if (text.isEmpty()) return this
     val id = "t" + now.toString(36) + random.mod(36 * 36 * 36 * 36).toString(36)
-    return listOf(Task(id, text, cleanDescription(description), due?.toString(), starred, now)) + this
+    return listOf(draft.copy(id = id, text = text, description = cleanDescription(draft.description), createdAt = now)) + this
 }
 
 /** An empty title keeps the old one. */
@@ -76,6 +82,8 @@ fun List<Task>.edit(id: String, title: String? = null, description: String? = nu
         description = description?.let(::cleanDescription) ?: task.description,
     )
 }
+
+fun List<Task>.setStart(id: String, start: LocalDate?) = change(id) { if (it.open) it.copy(start = start?.toString()) else it }
 
 fun List<Task>.setDue(id: String, due: LocalDate?) = change(id) { if (it.open) it.copy(due = due?.toString()) else it }
 
@@ -93,23 +101,25 @@ enum class Group(val key: String) {
     STARRED("starred"), OVERDUE("overdue"), TODAY("today"), TOMORROW("tomorrow"), UPCOMING("upcoming"), NONE("none")
 }
 
-private val order = compareBy<Task>({ it.due == null }, { it.due }, { it.createdAt }, { it.id })
+/** By the day a task comes up, all that have by today alike, then by due date. */
+private fun order(today: LocalDate) = compareBy<Task, LocalDate?>(nullsLast()) { it.planned?.coerceAtLeast(today) }
+    .thenBy(nullsLast()) { it.dueDate }.thenBy { it.createdAt }.thenBy { it.id }
 
-/** Open tasks: starred ones first, then by date. Without empty groups. */
+/** Open tasks: starred ones first, then by the day they come up. Without empty groups. */
 fun List<Task>.openGroups(today: LocalDate): Map<Group, List<Task>> =
-    filter { it.open }.sortedWith(order).groupBy { task ->
-        val due = task.dueDate
+    filter { it.open }.sortedWith(order(today)).groupBy { task ->
+        val day = task.planned
         when {
             task.starred -> Group.STARRED
-            due == null -> Group.NONE
-            due < today -> Group.OVERDUE
-            due == today -> Group.TODAY
-            ChronoUnit.DAYS.between(today, due) == 1L -> Group.TOMORROW
+            day == null -> Group.NONE
+            task.dueDate?.let { it < today } == true -> Group.OVERDUE
+            day <= today -> Group.TODAY
+            ChronoUnit.DAYS.between(today, day) == 1L -> Group.TOMORROW
             else -> Group.UPCOMING
         }
     }.toSortedMap()
 
-/** Open tasks that are starred, overdue, or due today. */
+/** Open tasks that are starred, overdue, due today, or have started. */
 fun List<Task>.focusGroups(today: LocalDate) = openGroups(today).filterKeys { it in focusGroups }
 
 private val focusGroups = setOf(Group.STARRED, Group.OVERDUE, Group.TODAY)
