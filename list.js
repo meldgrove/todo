@@ -28,11 +28,11 @@
 //   typed        the title field's text
 //   description  the typed task's description
 //   taskOpen     a task opened from the list is shown instead of the list
-//   store        TaskStore: tasks, today, add, toggleStar, setDue
+//   store        TaskStore: tasks, today, add, setDone, toggleStar, setDue
 //
 // Events: { type: ... }
 //   key           name ("Escape", "Enter", "Up", "Down", "Ctrl+D", "Ctrl+F",
-//                 "Alt+1" to "Alt+3", "Ctrl+?"), from: "title" (the title
+//                 "Ctrl+Enter", "Alt+1" to "Alt+3", "Ctrl+?"), from: "title" (the title
 //                 field, before it handles the key), "description" (the typed
 //                 task's description, likewise), or "other" (anything else,
 //                 also what the title field passes on)
@@ -153,6 +153,9 @@ function key(r, event, ctx) {
     else if (ctx.store.toggleStar(selected.id)) r.effects.reveal = selected.id
     return true
   }
+  // In the typed task's description, Ctrl+Enter adds that task.
+  if (name === "Ctrl+Enter" && selected && !s.shortcutsShown && event.from !== "description")
+    return finish(r, selected, ctx)
   // Quick add is only the field: the rest needs the list.
   if (ctx.surface === "add") return false
   if (name === "Ctrl+?") {
@@ -207,12 +210,29 @@ function open(r, id) {
   r.effects.openTask = id
 }
 
+// Finishes the selected task, or opens it again under Done. It leaves the
+// list, so the one below it is selected next, or above it when it was last.
+function finish(r, selected, ctx) {
+  var ids = taskIds(ctx.rows)
+  var index = ids.indexOf(selected.id)
+  if (!ctx.store.setDone(selected.id, selected.doneAt === null)) return false
+  back(r)
+  r.state.selectedId = ids[index + 1] || ids[index - 1] || ""
+  if (r.state.selectedId !== "") r.effects.reveal = r.state.selectedId
+  return true
+}
+
+function taskIds(rows) {
+  var ids = []
+  for (var i = 0; i < rows.length; i++)
+    if (rows[i].kind === "task") ids.push(rows[i].key)
+  return ids
+}
+
 // Up and Down select the task below or above. Up from the first task goes
 // back to the typed task.
 function move(r, delta, selected, ctx) {
-  var ids = []
-  for (var i = 0; i < ctx.rows.length; i++)
-    if (ctx.rows[i].kind === "task") ids.push(ctx.rows[i].key)
+  var ids = taskIds(ctx.rows)
   var index = selected ? ids.indexOf(selected.id) + delta : (delta > 0 ? 0 : -1)
   if (index < 0) {
     r.state.selectedId = ""

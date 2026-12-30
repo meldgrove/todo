@@ -16,8 +16,8 @@ The words the code, the tests, and the README use for To Do's parts.
 - **Typed task**: the task being written in the field at the top, with its
   own due date, star, and description, until it is added.
 - **Selected task**: the task picked in the list with Up and Down. Ctrl+D and
-  Ctrl+F act on it, or on the typed task while none is selected. Typing
-  unselects it.
+  Ctrl+F act on it, or on the typed task while none is selected. Ctrl+Enter
+  finishes it. Typing unselects it.
 - **Opened task**: a task shown in place of the list (Enter on the selected
   task, or a click), its title and description edited in place.
 - **List rules**: `list.js`, which decides what keys, clicks, and adding a

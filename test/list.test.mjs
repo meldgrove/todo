@@ -47,6 +47,7 @@ function fakeStore(tasks) {
     add(text, description, due, starred) {
       return store.commit(T.addTask(store.tasks, text, description, due, starred, NOW, 0.5)) ? store.tasks[0].id : ""
     },
+    setDone(id, done) { return store.commit(T.setDone(store.tasks, id, done, NOW)) },
     toggleStar(id) { return store.commit(T.toggleStar(store.tasks, id)) },
     setDue(id, due) { return store.commit(T.setDue(store.tasks, id, due)) }
   }
@@ -222,6 +223,37 @@ test("a click on a task opens and selects it; changing tabs unselects", () => {
   assert.deepEqual(v.send({ type: "tab", tab: "done" }), { scrollTop: true })
   assert.equal(v.state.selectedId, "")
   assert.deepEqual(v.send({ type: "tab", tab: "done" }), {})
+})
+
+test("Ctrl+Enter finishes the selected task and selects the next one", () => {
+  const v = view("window")
+  v.key("Down")
+  v.key("Down")
+  assert.deepEqual(v.key("Ctrl+Enter"), { hideTask: true, focus: "new", reveal: "c" })
+  assert.equal(v.find("b").doneAt, NOW)
+  assert.equal(v.state.selectedId, "c")
+  // The last one: the one above it. Then the only one.
+  v.key("Ctrl+Enter")
+  assert.equal(v.state.selectedId, "a")
+  v.key("Ctrl+Enter")
+  assert.equal(v.state.selectedId, "")
+  assert.equal(T.countOpen(v.store.tasks), 0)
+  assert.equal(v.key("Ctrl+Enter"), null)
+
+  v.key("Alt+3")
+  v.key("Down")
+  const id = v.state.selectedId
+  v.key("Ctrl+Enter")
+  assert.equal(v.find(id).doneAt, null)
+})
+
+test("Ctrl+Enter finishes an opened task, but in the typed task's description it adds that one", () => {
+  const v = view("window")
+  v.send({ type: "open", id: "a" })
+  assert.equal(v.key("Ctrl+Enter", "description"), null)
+  v.key("Ctrl+Enter", "other")
+  assert.equal(v.taskOpen, false)
+  assert.equal(v.find("a").doneAt, NOW)
 })
 
 test("quick add is only the field: Ctrl+D, Ctrl+F, and Esc act on the typed task", () => {

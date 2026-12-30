@@ -46,6 +46,7 @@ omarchy plugin remove simonmcschubert.todo
 | `Up` / `Down` | Selects a task in the list. `Enter` with nothing typed opens it. Typing or `Esc` unselects it. |
 | `Ctrl+D` | Due date of the selected task, or of the typed task when none is selected. In the date picker, the arrow keys move the highlighted day, `PgUp` / `PgDn` the month, `Enter` picks it, and `1` to `6` pick Today, Tomorrow, Next Mon, In a week, In a month, and No date. |
 | `Ctrl+F` | Stars or unstars the selected task, or the typed task when none is selected. |
+| `Ctrl+Enter` | Finishes the selected or opened task and selects the next one. Under Done, it opens the task again. |
 | `Alt+1` / `Alt+2` / `Alt+3` | Focus / To do / Done, in the window. |
 | `Ctrl+?` | All keyboard shortcuts (also the keyboard icon at the top). `Esc` closes them. |
 
@@ -56,7 +57,7 @@ omarchy plugin remove simonmcschubert.todo
 - Click a task to open it, then click its title to change it or write in its
   description: plain text, as many lines as you like. Changes save as you
   type. `Esc` or **Back** returns to the list, which shows titles only. The
-  task stays selected, so `Ctrl+D` and `Ctrl+F` act on it.
+  task stays selected, so `Ctrl+D`, `Ctrl+F`, and `Ctrl+Enter` act on it.
 - Click the box to finish a task. Untick it under Done to bring it back.
 - Click the star to make a task a priority. Starred tasks stay at the top.
 - Click a task's date (or the calendar icon on hover) to change or remove it.
