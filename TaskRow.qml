@@ -152,10 +152,7 @@ Rectangle {
         enabled: rowItem.isTask || rowItem.isProject
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
-        onClicked: {
-          if (rowItem.isProject) rowItem.view.send({ type: "act", action: rowItem.done ? "reopen" : "finish", id: rowItem.task.id })
-          else rowItem.view.store.setDone(rowItem.task.id, !rowItem.done)
-        }
+        onClicked: rowItem.view.send({ type: "act", action: rowItem.done ? "reopen" : "finish", id: rowItem.task.id })
       }
     }
 
@@ -310,7 +307,7 @@ Rectangle {
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
         onClicked: {
-          if (rowItem.isTask) rowItem.view.store.toggleStar(rowItem.task.id)
+          if (rowItem.isTask) rowItem.view.send({ type: "act", action: "star", id: rowItem.task.id })
           else rowItem.view.send({ type: "choose", chooser: { mode: "menu", target: rowItem.task.id } }, parent)
         }
       }
@@ -333,7 +330,7 @@ Rectangle {
         enabled: rowItem.isTask
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
-        onClicked: rowItem.view.store.remove(rowItem.task.id)
+        onClicked: rowItem.view.send({ type: "act", action: "delete", id: rowItem.task.id })
       }
     }
   }

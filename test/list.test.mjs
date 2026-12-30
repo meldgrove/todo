@@ -341,6 +341,36 @@ test("Ctrl+Enter finishes the selected task and selects the next one", () => {
   assert.equal(v.find(id).doneAt, null)
 })
 
+test("a row's star, tick, and bin do what the keys do, on their own row", () => {
+  const click = (v, action, id) => v.send({ type: "act", action, id })
+  const v = view("window")
+  v.key("Down")
+  v.key("Down")
+  // The row leaves Focus: it says where to. The selected one stays selected.
+  assert.deepEqual(click(v, "star", "a"), { notice: { text: "Moved to Inbox", list: "inbox", id: "a" } })
+  assert.equal(v.state.selectedId, "b")
+  // It stays in the list, or nothing changes.
+  assert.deepEqual(click(v, "star", "c"), {})
+  assert.equal(v.find("c").starred, true)
+  assert.equal(click(v, "star", "d"), null)
+
+  assert.deepEqual(click(v, "finish", "c"), {})
+  assert.deepEqual([v.find("c").doneAt, v.state.selectedId], [NOW, "b"])
+  click(v, "reopen", "c")
+  assert.equal(v.find("c").doneAt, null)
+  // The selected one: the next is selected.
+  assert.deepEqual(click(v, "finish", "b"), { reveal: "c" })
+  assert.equal(v.state.selectedId, "c")
+  click(v, "star", "a")
+  assert.deepEqual(click(v, "delete", "c"), { reveal: "a" })
+  assert.deepEqual([v.find("c"), v.state.selectedId], [null, "a"])
+
+  // Unstarred while selected. The drop-down can't show other lists.
+  const d = view("dropdown")
+  d.key("Down")
+  assert.deepEqual(click(d, "star", "a"), { notice: { text: "Moved to Inbox", list: "", id: "a" }, reveal: "b" })
+})
+
 test("Ctrl+Enter finishes an opened task, but in the typed task's description it adds that one", () => {
   const v = view("window")
   v.send({ type: "open", id: "a" })
