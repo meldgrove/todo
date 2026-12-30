@@ -1,15 +1,16 @@
 # To Do
 
-A to-do list for [Omarchy](https://omarchy.org/): a drop-down panel, a quick
-add field, and an app window over one list, with due dates and starred tasks.
-Tasks stay in one file on this computer. [Sync](#sync) with your other devices
-is optional: encrypted, through a small hub of your own. Errors are reported
-to Sentry, without task text (see [Error reports](#error-reports)).
+A to-do list for [Omarchy](https://omarchy.org/) and
+[Android](#android), with due dates and starred tasks. On Omarchy it is a
+drop-down panel, a quick add field, and an app window over one list. Tasks
+stay in one file on the device. [Sync](#sync) between your devices is
+optional: encrypted, through a small hub of your own.
 
 ![Drop-down panel: the Focus list](docs/dropdown.png)
 
 ## Install
 
+This section is about Omarchy; for the phone, see [Android](#android).
 Tested with Omarchy 4.5.0:
 
 ```bash
@@ -79,6 +80,30 @@ omarchy-shell shell summon meldgrove.todo window   # window
 
 ![Date picker](docs/date-picker.png)
 
+## Android
+
+<img src="docs/android.png" alt="The list on Android" width="280">
+
+For Android 12 and newer. The app has no ads, no tracking, no error reports,
+and needs no Google services. Install it with
+[Obtainium](https://obtainium.imranr.dev/), an app that installs apps from
+GitHub and keeps them up to date:
+
+1. In Obtainium, **Add App**, enter `https://github.com/meldgrove/todo`, and
+   **Add**.
+2. **Install**.
+
+Or download the APK from the [latest release](https://github.com/meldgrove/todo/releases/latest).
+Every release is signed with the same key. Its certificate has the SHA-256
+digest:
+
+    01cb29da9d169173559a2020357d388e3f6c5356b84240da14e6d13645847e46
+
+The list has the same tabs as on Omarchy: Focus, To do, and Done. **+** adds a
+task, a tap opens one. For [sync](#sync), tap the cloud. While the app is
+open, changes arrive at once. While it is closed, it checks about every 15
+minutes, as Android allows; there is no permanent connection.
+
 ## Sync
 
 Off until you turn it on. Every device then has the whole list and works
@@ -113,8 +138,8 @@ npx wrangler secret put SETUP_KEY
 
 On Omarchy, sync needs Node.js: `omarchy install dev-env node`.
 
-- **First device:** click the cloud at the top of the window and enter the
-  hub's address and the setup key.
+- **First device:** click the cloud at the top and enter the hub's address and
+  the setup key.
 - **Every other device:** click the cloud on a device that syncs, then **Add
   a device**. Scan the code or paste the link on the new one. It works once,
   for 10 minutes. Whoever has it can read your tasks.
@@ -195,7 +220,7 @@ device that syncs does not undo newer changes.
 
 ## Error reports
 
-When something goes wrong (the tasks file cannot be read, created, or saved,
+Only on Omarchy; the Android app sends none. When something goes wrong (the tasks file cannot be read, created, or saved,
 or the code fails), To Do sends a report to the developer's
 [Sentry](https://sentry.io) project: the error message, where in the code it
 happened, the version, and the OS name. Paths in the home directory are
@@ -240,6 +265,15 @@ Tests: `node --test test/*.test.mjs`, and in `hub/` after `npm ci`: `npm test`.
   each state shows. Tests: `test/update.test.mjs` (against real git
   repositories) and `test/updates.test.mjs`.
 
+- `android/`: the Android app, in Kotlin with Compose. `Tasks.kt` and
+  `Sync.kt` follow `tasks.js` and `sync.js`; both are tested against
+  `test/sync-vectors.json`, so after changing a rule, run
+  `node dev/sync-vectors.mjs` and change the other side too. Build and test
+  with JDK 21 and the Android SDK, in `android/`:
+  `./gradlew testDebugUnitTest lintDebug assembleDebug`. The debug version
+  installs next to the released one and reaches a hub on your computer at
+  `http://localhost:8787` after `adb reverse tcp:8787 tcp:8787`.
+
 `dev/` runs a headless Omarchy desktop in Docker: Hyprland nested in a
 headless Mutter, the real Omarchy shell (release pinned in `dev/Dockerfile`),
 and this plugin installed and set up. It needs no screen:
@@ -266,11 +300,19 @@ update button says it can't check.
 
 Actions › Release › Run workflow, with patch, minor, or major; the first
 release starts from 0.0.0, so minor gives 0.1.0. The workflow tags the `main`
-commit that passed CI as `vX.Y.Z` and creates the GitHub Release with notes
-from the merged pull requests. The tags hold the version, and error reports
-name the installed one (`update version`). Installed copies offer the release
-within four hours. "Release candidate" publishes `vX.Y.Z-rc.N`, which they do
-not offer, and "Dry run" shows the version and notes without publishing.
+commit that passed CI as `vX.Y.Z` and creates the GitHub Release with the
+Android app and with notes from the merged pull requests. The tags hold the
+version of the whole repository, and error reports name the installed one
+(`update version`). Installed copies on Omarchy offer the release within four
+hours, Obtainium when it next checks. "Release candidate" publishes
+`vX.Y.Z-rc.N`, which they do not offer, and "Dry run" shows the version and
+notes and builds the Android app without publishing.
+
+The GitHub environment `release` holds the key that signs the Android app
+(secrets `ANDROID_KEYSTORE`, base64 of a PKCS12 file with the alias `todo`,
+and `ANDROID_KEYSTORE_PASSWORD`; variable `ANDROID_CERTIFICATE_SHA256`). Keep
+a copy elsewhere: without the key, installed apps can't be updated. A fork
+needs its own key and its own `applicationId`.
 
 ## License
 

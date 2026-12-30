@@ -1,0 +1,113 @@
+package io.github.meldgrove.todo
+
+import java.io.File
+import java.time.LocalDate
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** The app follows the same rules as sync.js: same inputs, same results. */
+class VectorsTest {
+    private val vectors = Json.parseToJsonElement(File(System.getProperty("vectors")!!).readText()).jsonObject
+    private fun list(name: String) = vectors.getValue(name).jsonArray
+    private fun JsonElement.get(name: String) = jsonObject.getValue(name)
+    private fun JsonElement.text(name: String) = get(name).string()!!
+    private fun JsonElement?.isTrue() = this == JsonPrimitive(true)
+
+    private fun changes(json: JsonElement) = json.jsonArray.map { Change(it.get("seq").long()!!, it.get("record").takeIf { r -> r !is JsonNull }) }
+    private fun tasks(json: JsonElement) = json.jsonArray.map { readTask(it)!! }
+
+    @Test fun titles() = list("titles").forEach { assertEquals(it.jsonArray[1].string(), cleanTitle(it.jsonArray[0].string()!!)) }
+
+    @Test fun descriptions() = list("descriptions").forEach { assertEquals(it.jsonArray[1].string(), cleanDescription(it.jsonArray[0].string()!!)) }
+
+    @Test fun days() = list("dates").forEach { assertEquals(it.toString(), it.jsonArray[1].isTrue(), isDay(it.jsonArray[0].string()!!)) }
+
+    @Test fun stamps() = list("stamps").forEach { assertEquals(it.text("next"), nextStamp(it.text("clock"), it.get("now").long()!!, it.text("device"))) }
+
+    @Test fun records() = list("records").forEach { assertEquals(it.toString(), it.get("valid").isTrue(), readRecord(it.get("record")) != null) }
+
+    @Test fun views() {
+        val views = vectors.getValue("views")
+        val tasks = tasks(views.get("tasks"))
+        val today = LocalDate.parse(views.text("today"))
+        fun expected(name: String) = views.get(name).jsonArray.map { s -> s.text("key") to s.get("tasks").jsonArray.map { it.string() } }
+        fun ids(groups: Map<Group, List<Task>>) = groups.map { (group, tasks) -> group.key to tasks.map { it.id } }
+        assertEquals(expected("open"), ids(tasks.openGroups(today)))
+        assertEquals(expected("focus"), ids(tasks.focusGroups(today)))
+    }
+
+    @Test fun encryption() {
+        val crypto = vectors.getValue("crypto")
+        val box = Box(crypto.text("key"))
+        assertEquals(crypto.text("check"), box.check)
+        crypto.get("ids").jsonArray.forEach { assertEquals(it.jsonArray[1].string(), box.hubId(it.jsonArray[0].string()!!)) }
+        crypto.get("blobs").jsonArray.forEach {
+            val record = it.get("record").jsonObject
+            assertEquals(record, box.open(it.text("id"), it.text("blob")))
+            assertEquals(record, box.open(it.text("id"), box.seal(record)))
+            assertNull(box.open("A" + it.text("id").drop(1), it.text("blob")))
+            assertNull(Box(newListKey()).open(it.text("id"), it.text("blob")))
+        }
+        assertNull(box.open("x", "AAAA"))
+        assertNull(box.open("x", "?"))
+    }
+
+    @Test fun stories() = list("stories").forEachIndexed { s, story ->
+        val devices = mutableMapOf<Long, TaskList>()
+        story.jsonArray.forEachIndexed { i, step ->
+            val op = step.text("op")
+            val at = "story $s, step $i ($op)"
+            val device = step.get("device").long()!!
+            val now = devices[device]
+            val sync = now?.sync
+            if (op == "outgoing") {
+                val expected = step.get("records").jsonArray
+                val records = now!!.outgoing(100).sortedBy { it.id }
+                assertEquals(at, expected.map { it.get("record") }, records.map { it.record })
+                assertEquals(at, expected.map { it.get("base").long() to it.text("revision") }, records.map { it.base to it.revision })
+                return@forEachIndexed
+            }
+            val next = when (op) {
+                "start" -> tasks(step.get("tasks")).let { TaskList(it, startSync(it, step.text("name"))) }
+                "change" -> tasks(step.get("tasks")).let { TaskList(it, sync!!.changed(now.tasks, it, step.get("now").long()!!)) }
+                "connect" -> now!!.copy(sync = sync!!.connected(step.text("epoch")))
+                "merge" -> now!!.merge(changes(step.get("changes")))
+                "sent" -> now!!.copy(sync = sync!!.sent(step.get("acks").jsonArray.map { Ack(it.text("id"), it.get("seq").long()!!, it.text("revision")) }))
+                else -> error(op)
+            }
+            val after = step.get("after")
+            assertEquals(at, tasks(after.get("tasks")), next.tasks)
+            assertEquals(at, after.get("sync"), syncJson(next.sync!!))
+            assertEquals(at, next, readTasks(writeTasks(next)))
+            devices[device] = next
+        }
+        assertTrue(devices.isNotEmpty())
+    }
+
+    @Test fun `a file it can't read completely is refused`() {
+        val good = JsonObject(mapOf("version" to JsonPrimitive(2), "tasks" to JsonArray(listOf(taskJson(Task("t1", "Task", createdAt = 1))))))
+        assertEquals("Task", readTasks(good.toString()).tasks.single().text)
+        for (bad in listOf("{", "[]", """{"version":4,"tasks":[]}""", """{"version":2}""", """{"version":3,"tasks":[]}""", good.toString().replace("\"Task\"", "\" Task\""))) {
+            assertTrue(bad, runCatching { readTasks(bad) }.exceptionOrNull() is UnreadableFile)
+        }
+        assertTrue(readTasks("").tasks.isEmpty())
+    }
+
+    @Test fun `changing nothing keeps the same list`() {
+        val tasks = emptyList<Task>().add("Task", "", null, false, 1_800_000_000_000, 5)
+        assertTrue(tasks === tasks.edit("${tasks[0].id}x", "New"))
+        assertTrue(tasks === tasks.edit(tasks[0].id, " ", ""))
+        assertTrue(tasks === tasks.clearDone())
+        assertTrue(taskId.matches(tasks[0].id))
+    }
+}
