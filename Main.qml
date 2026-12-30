@@ -183,7 +183,7 @@ Item {
     visible: false
     title: "To Do"
     color: Commons.Color.menu.background
-    implicitWidth: 620
+    implicitWidth: 960
     implicitHeight: 720
     minimumSize: Qt.size(420, 420)
 
@@ -195,7 +195,6 @@ Item {
     TaskView {
       id: appView
       anchors.fill: parent
-      anchors.margins: Style.spacing.panelPadding
       store: store
       updater: updater
       syncClient: syncClient

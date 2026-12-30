@@ -5,6 +5,7 @@
 #   act key WTYPE-ARGS    keys, e.g. act key -M ctrl 2 -m ctrl / act key -k Escape
 #   act click X Y         left click at output pixel X,Y
 #   act move X Y          move the pointer
+#   act drag X Y X2 Y2    drag from X,Y to X2,Y2 with the left button
 #   act reload            copy /plugin again and restart the shell
 #   act COMMAND...        run a command in the desktop session
 # Hyprland ignores key bindings from virtual keyboards, so test a binding
@@ -25,6 +26,15 @@ case ${1:-} in
   key) shift; wtype -s 100 "$@" -s 100 ;;
   click) pointer move "$2" "$3"; pointer click ;;
   move) pointer move "$2" "$3" ;;
+  drag)
+    pointer move "$2" "$3"
+    pointer down
+    for step in {1..10}; do
+      echo "move $(($2 + ($4 - $2) * step / 10)) $(($3 + ($5 - $3) * step / 10))" >/tmp/pointer.fifo
+      sleep 0.04
+    done
+    pointer up
+    ;;
   reload)
     tar -C /plugin --exclude=.git --exclude=dev/out -cf - . |
       tar -C ~/.config/omarchy/plugins/meldgrove.todo -xf -

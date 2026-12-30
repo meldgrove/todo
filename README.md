@@ -1,7 +1,8 @@
 # To Do
 
 A to-do list for [Omarchy](https://omarchy.org/) and
-[Android](#android), with start dates, due dates, and starred tasks. On Omarchy it is a
+[Android](#android), with [areas and projects](#areas-and-projects), start
+dates, due dates, and starred tasks. On Omarchy it is a
 drop-down panel, a quick add field, and an app window over one list. Tasks
 stay in one file on the device. [Sync](#sync) between your devices is
 optional: encrypted, through a small hub of your own.
@@ -39,18 +40,24 @@ omarchy plugin remove simonmcschubert.todo
 | | |
 | --- | --- |
 | `Super+Alt+T` | Drop-down on and off: the Focus list. `Esc` or a click outside closes it. |
-| `Super+Alt+N` | Quick add on and off: only the field for a new task, no list. It closes once the task is added. `Ctrl+S`, `Ctrl+D`, `Ctrl+R`, and `Ctrl+F` work there too. |
+| `Super+Alt+N` | Quick add on and off: only the field for a new task, no list. It closes once the task is added. `Ctrl+S`, `Ctrl+D`, `Ctrl+R`, `Ctrl+F`, and `Ctrl+L` work there too. |
 | `Super+Shift+Alt+T` | App window (also "To Do" in the app launcher), or back to it when it is open on another workspace. `Super+W` closes it. |
-| `Enter` | Adds the typed task. Pick a [start date](#start-dates) with the hourglass (`Ctrl+S`), a due date with **Due** (`Ctrl+D`), and a star (`Ctrl+F`) first to give it those. |
+| `Enter` | Adds the typed task to the [list you see](#new-tasks). The buttons below the field show its star, dates, and list, and change them first. |
 | `Tab` | Adds a description to the new task. `Enter` starts a new line there, `Ctrl+Enter` adds the task. |
 | `Up` / `Down` | Selects a task in the list. `Enter` with nothing typed opens it. Typing or `Esc` unselects it. |
 | `Ctrl+D` | Due date of the selected task, or of the typed task when none is selected. In the date picker, [type a date](#typed-dates) or move the highlighted day with the arrow keys and the month with `PgUp` / `PgDn`; `Enter` picks it. `1` to `6` and `Enter` pick Today, Tomorrow, Next Mon, In a week, In a month, and No date, and for a start date `7` picks Someday. |
 | `Ctrl+S` | [Start date](#start-dates) of the selected task, or of the typed task when none is selected. Same date picker. |
 | `Ctrl+R` | [Repeats](#repeating-tasks) the selected task, or the typed task when none is selected. |
 | `Ctrl+F` | Stars or unstars the selected task, or the typed task when none is selected. |
+| `Ctrl+L` | Moves the selected or opened task to an [area, a project](#areas-and-projects), or a heading, or chooses one for the typed task. Type to find it. |
+| `Alt+Up` / `Alt+Down` | Moves the selected task [up or down](#order-by-hand). |
 | `Ctrl+Enter` | Finishes the selected or opened task and selects the next one. Under Done, it opens the task again. |
 | `Ctrl+K` | [Searches](#search) all tasks. Also the magnifying glass at the top. |
-| `Alt+1` / `Alt+2` / `Alt+3` | Focus / To do / Done, in the window. |
+| `Alt+1` to `Alt+6` | Inbox, Focus, Upcoming, Anytime, Someday, and Done, in the window. |
+| `Alt+Shift+Up` / `Alt+Shift+Down` | The list above or below in the sidebar, also areas and projects. |
+| `Ctrl+N` | New project, area, or heading. |
+| `Ctrl+M` | Menu of the area or project shown, or of the selected project or heading. |
+| `Ctrl+B` | Shows and hides the sidebar in a narrow window. |
 | `Tab` / `Shift+Tab` in a task | Goes from the title to the [checklist](#checklists), the description, and back. |
 | `Ctrl+?` | All keyboard shortcuts (also the keyboard icon at the top). `Esc` closes them. |
 
@@ -60,30 +67,74 @@ omarchy plugin remove simonmcschubert.todo
 
 - Click a task to open it, then click its title or [description](#descriptions)
   to change it. Changes save as you type. `Esc` or **Back** returns to the list, which shows titles only. The
-  task stays selected, so `Ctrl+S`, `Ctrl+D`, `Ctrl+R`, `Ctrl+F`, and
-  `Ctrl+Enter` act on it. The buttons at the top of an opened task set its
-  dates and how often it repeats.
+  task stays selected, so `Ctrl+S`, `Ctrl+D`, `Ctrl+R`, `Ctrl+F`, `Ctrl+L`,
+  and `Ctrl+Enter` act on it. The buttons at the top of an opened task set its
+  list, its dates, and how often it repeats.
 - Click the box to finish a task. Untick it under Done to bring it back.
-- Click the star to make a task a priority. Starred tasks stay at the top.
+- Click the star to make a task a priority. It is in Focus until it is done.
 - Click a task's date to change or remove it. On hover, the hourglass sets a
   start date and the calendar a due date.
 - The bin icon on hover deletes a task. **Clear done** empties the Done list.
 
-Focus shows only open tasks that are starred, overdue, due today, or started:
-a missed task stays there until it is done or gets a new date. The drop-down shows only
-Focus; the window also has To do and Done, and opens on To do. A task added in
-the drop-down that does not belong in Focus goes to To do.
-
-To do is sorted into Starred, Overdue, Today, Tomorrow, Upcoming, No date, and
-[Someday](#someday).
 The calendar's first weekday follows Omarchy's language setting.
+
+### Lists
+
+The window has a sidebar with all lists and opens on Focus. The drop-down
+shows only Focus.
+
+- **Inbox**: tasks without a day, a star, or a project, to sort later.
+- **Focus**: starred, overdue, due today, or started. A missed task stays
+  there until it is done or gets a new date.
+- **Upcoming**: the next seven days, then the months, by start or due date.
+- **Anytime**: tasks without a day in your areas and projects.
+- **[Someday](#someday)**: what you put off.
+- **[Areas and projects](#areas-and-projects)**: everything in them, with or
+  without a day.
+- **Done**: finished tasks and projects, the latest first.
+
+### New tasks
+
+A new task goes into the list you see: in Focus it starts today, in Upcoming
+tomorrow, in Someday it waits there, and in an area or project it belongs to
+that. The buttons below the field show this before you add it, and you can
+change it. When the task went to another list than the one you see, a note
+says so and leads there. Quick add sets nothing, so a task without a day or
+a star goes to the Inbox.
+
+### Areas and projects
+
+A **project** is something you finish, with a due date and a description if
+you like. **Headings** divide its tasks. An **area** is a part of your life
+that goes on, such as Home, and holds projects and tasks. **New…** in the
+sidebar (`Ctrl+N`) adds them.
+
+![A project with headings](docs/areas-and-projects.png)
+
+- The ring shows how much of a project is done. Its day shows in the sidebar
+  when it is due today or late.
+- The **⋯** next to the name (`Ctrl+M`), or a right click, has the rest:
+  rename, new heading, due date, move to an area, finish, and delete.
+- Finishing a project also finishes its open tasks; To Do asks first. Open it
+  again under Done: the tasks stay done.
+- Deleting a project deletes its tasks. What is in an area or under a heading
+  stays.
+
+### Order by hand
+
+Drag a row by the grip that shows on its left, or move the selected one with
+`Alt+Up` and `Alt+Down`: in the Inbox, Focus, Someday, areas, and projects.
+In a project, this also takes a task from one heading to another. Projects
+can be dragged in the sidebar, also into another area. Focus has its own
+order, the same in the drop-down and the window.
 
 ### Search
 
 `Ctrl+K` searches open and done tasks, in the window and in the drop-down: in
 titles, descriptions, and checklists. A task has to have all the words, also
 as parts of words; upper and lower case and accents don't matter. When a word
-is not in the title, the line with it shows below.
+is not in the title, the line with it shows below. In the window, it also
+finds areas and projects by name; `Enter` goes to them.
 
 `Enter` opens the first task found, or the one selected with `Up` and `Down`.
 The other keys act on the selected task as in the list. `Esc` goes back to the
@@ -94,21 +145,21 @@ search, and from there to the list.
 ### Start dates
 
 A start date says when you want to begin, a due date when it has to be done. A
-task can have both, either, or none. Until its start date it waits under
-Upcoming (or Tomorrow) with a note like "from Mon", out of Focus. From that
-day on it is under Today and in Focus until it is done. A task that is due
-before it starts goes by its due date.
+task can have both, either, or none. Until its start date it waits in
+Upcoming, and in its project with a note like "from Mon", out of Focus. From
+that day on it is in Focus until it is done. A task that is due before it
+starts goes by its due date.
 
-![Start dates in the To do list](docs/start-dates.png)
+![Upcoming, by start and due dates](docs/start-dates.png)
 
 ### Someday
 
 For what you don't want to do now, but not forget either: choose **Someday** as
-the start date. The task moves to a section of its own at the bottom of To do
-and loses its due date and star. A due date, a star, or another start date
-brings it back.
+the start date. The task moves to the Someday list and loses its due date and
+star. It stays in its area or project. A due date, a star, or another start
+date brings it back.
 
-![Someday at the bottom of To do](docs/someday.png)
+![The Someday list](docs/someday.png)
 
 ### Descriptions
 
@@ -383,18 +434,27 @@ The tasks file stays.
 Tests: `node --test test/*.test.mjs`, and in `hub/` after `npm ci`: `npm test`.
 
 - `tasks.js`: task logic (storage format, sorting, dates).
+- `places.js`: areas, projects, and headings: what each list shows, the order
+  made by hand, moving, finishing, and deleting.
 - `sync.js`, `sync/`, `hub/`: sync, see [docs/sync.md](docs/sync.md). In the
   app, `SyncClient.qml` keeps the store in sync and `SyncBox.qml` is the box
   behind the cloud. For a hub on this computer, copy `hub/.dev.vars.example`
   to `hub/.dev.vars` and run `npm run dev` in `hub/`; its address is
   `http://localhost:8787`.
 - `Main.qml`: plugin entry: the drop-down, quick add, and the window.
-- `list.js`: the list's keyboard and selection rules: which task a key acts
-  on, and what adding a task does. Terms: [CONTEXT.md](CONTEXT.md).
-- `TaskView.qml`, `TaskDetail.qml`, `DatePicker.qml`, `Shortcuts.qml`,
-  `TaskStore.qml`: the list (in the window, the drop-down, or quick add), an
-  opened task, the date picker, the keyboard shortcuts box, loading and
-  saving. `TextBox.qml`: the text field for titles and descriptions.
+- `list.js`: the rules of the view: which list shows, which task a key acts
+  on, and what adding, moving, and deleting do. Terms:
+  [CONTEXT.md](CONTEXT.md).
+- `TaskView.qml`: the view in the window, the drop-down, or quick add. Its
+  parts: `Sidebar.qml`; `NewTask.qml`, the field for a new task;
+  `TaskList.qml` with `ProjectHead.qml`, `SectionRow.qml`, and `TaskRow.qml`;
+  `TaskDetail.qml`, an opened task; `Shortcuts.qml`, the keyboard shortcuts
+  box.
+- `AnchoredPopup.qml`: the base of `DatePicker.qml` and `Chooser.qml` (menus,
+  names, and where to move a task).
+- `KeyedModel.qml`: keeps the rows of a list when it changes.
+- `TaskStore.qml`: loading and saving. `TextBox.qml`: the text field for
+  titles and descriptions.
 - `ErrorReports.qml`, `sentry.js`: error reports to Sentry (no SDK exists
   for QML; `sentry.js` builds the events, tested by `test/sentry.test.mjs`).
 - `update`, `Updater.qml`, `updates.js`: finding, downloading, and installing

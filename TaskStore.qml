@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import "tasks.js" as Tasks
+import "places.js" as Places
 import "sync.js" as Sync
 
 // Loads and saves the task list. The drop-down and the window share one store.
@@ -36,12 +37,8 @@ Item {
   // something to send.
   signal changedHere()
 
-  readonly property var focusRows: Tasks.rows(Tasks.focusSections(tasks, today))
-  readonly property var openRows: Tasks.rows(Tasks.openSections(tasks, today))
-  readonly property var doneRows: Tasks.rows(Tasks.doneSections(tasks, today))
-  readonly property int focusCount: Tasks.countFocus(tasks, today)
-  readonly property int openCount: Tasks.countOpen(tasks)
-  readonly property int doneCount: Tasks.countDone(tasks)
+  // How many tasks are in each list (Places.counts).
+  readonly property var counts: Places.counts(tasks, today)
 
   function read() {
     reading = true
@@ -165,8 +162,8 @@ Item {
     })
   }
 
-  // draft: as for Tasks.addTask. Returns the new task's id, or "" when
-  // nothing was added.
+  // draft: as for Tasks.addTask, also for areas, projects, and headings.
+  // Returns the new one's id, or "" when nothing was added.
   function add(draft) {
     return run("add", function() {
       var next = Tasks.addTask(tasks, draft, Date.now(), Math.random())
@@ -196,8 +193,15 @@ Item {
   function tickItem(id, item, done) { return run("tickItem", function() { return commit(Tasks.tickItem(tasks, id, item, done)) }) }
   function removeItem(id, item) { return run("removeItem", function() { return commit(Tasks.removeItem(tasks, id, item)) }) }
   function moveItem(id, item, index) { return run("moveItem", function() { return commit(Tasks.moveItem(tasks, id, item, index)) }) }
-  function remove(id) { return run("remove", function() { return commit(Tasks.removeTask(tasks, id)) }) }
-  function clearDone() { return run("clearDone", function() { return commit(Tasks.clearDone(tasks)) }) }
+  function remove(id) { return run("remove", function() { return commit(Places.remove(tasks, id)) }) }
+  function clearDone() { return run("clearDone", function() { return commit(Places.clearDone(tasks)) }) }
+  // before, after: the ids of its new neighbours, or null. parent: as in places.js.
+  function move(id, before, after, parent) {
+    return run("move", function() { return commit(Places.move(tasks, id, before, after, Date.now(), parent)) })
+  }
+  function moveInFocus(id, index) { return run("moveInFocus", function() { return commit(Places.moveInFocus(tasks, id, index, today)) }) }
+  function setParent(id, parent) { return run("setParent", function() { return commit(Places.setParent(tasks, id, parent, Date.now())) }) }
+  function finishProject(id) { return run("finishProject", function() { return commit(Places.finishProject(tasks, id, Date.now())) }) }
 
   function refreshToday() {
     var key = Tasks.dateKey(new Date())

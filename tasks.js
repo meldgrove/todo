@@ -808,10 +808,6 @@ function inFocus(task, today) {
   return task.starred || (day !== null && day <= today)
 }
 
-function countFocus(tasks, today) {
-  return tasks.filter(function(t) { return inFocus(t, today) }).length
-}
-
 // Done tasks and projects grouped by the day they were completed, newest first.
 function doneSections(tasks, today) {
   var done = tasks.filter(function(t) { return t.doneAt !== null && (t.kind === null || t.kind === "project") })
@@ -886,23 +882,8 @@ function searchExcerpt(task, query, plain) {
   return (start > 0 ? "…" + says.substring(start + 1) : says).trim()
 }
 
-// Sections flattened into list rows: { kind: "header", title, count } and
-// { kind: "task", task }.
-function rows(sections) {
-  var out = []
-  sections.forEach(function(s) {
-    out.push({ kind: "header", key: s.key, title: s.title, count: s.tasks.length })
-    s.tasks.forEach(function(t) { out.push({ kind: "task", key: t.id, task: t }) })
-  })
-  return out
-}
-
 function countOpen(tasks) {
   return tasks.filter(function(t) { return t.doneAt === null && t.kind === null }).length
-}
-
-function countDone(tasks) {
-  return tasks.filter(function(t) { return t.doneAt !== null }).length
 }
 
 function timeOfDay(ms) {

@@ -5,9 +5,11 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui as Ui
 import "tasks.js" as Tasks
+import "places.js" as Places
+import "list.js" as List
 
-// One task opened from the list: its dates, how often it repeats, and its
-// title, checklist, and description, all edited in place. Changes
+// One task opened from the list: its place, dates, how often it repeats, and
+// its title, checklist, and description, all edited in place. Changes
 // save shortly after typing stops and when a field loses focus. An emptied
 // title is not saved; it comes back on leaving the field.
 FocusScope {
@@ -28,15 +30,9 @@ FocusScope {
   property string fontFamily: Style.font.family
   readonly property color dim: Util.alpha(foreground, 0.55)
 
-  // Typed in since the last save. Only these fields are saved, so a field
-  // nobody typed in never overwrites a change from elsewhere.
+  // As edited and stored in Description, for the title.
   property bool titleEdited: false
-  property bool descriptionEdited: false
-
-  // What was stored when the fields last showed or saved it: anything else
-  // comes from elsewhere, such as another device.
   property string storedTitle: ""
-  property string storedDescription: ""
 
   // Gets the fields' keys before they do, so a shortcut never edits the text.
   property Item shortcutTarget: null
@@ -44,18 +40,30 @@ FocusScope {
   signal backRequested()
   // field: "start", "due", or "repeat". anchor: the button the date picker hangs from.
   signal dateRequested(string field, Item anchor)
+  // anchor: the button the list of places hangs from.
+  signal moveRequested(Item anchor)
+
+  readonly property var buttons: ({ start: startButton, due: dueButton, repeat: repeatButton, move: placeButton })
+
+  readonly property bool placed: task !== null && Places.parentOf(Places.byId(store.tasks), task) !== null
 
   implicitHeight: layout.implicitHeight
+
+  component Choice: Ui.Button {
+    bordered: true
+    enabled: !detail.done
+    foreground: detail.done ? detail.dim : detail.foreground
+    fontFamily: detail.fontFamily
+    width: Math.min(implicitWidth, choices.width)
+  }
 
   // Shows the task with this id. An empty description has the cursor.
   function show(id) {
     save()
-    forgetTyping()
+    titleEdited = false
     taskId = id
-    titleField.text = task ? task.text : ""
-    descriptionField.text = task ? task.description : ""
-    remember()
-    descriptionField.editing = false
+    storedTitle = task ? task.text : ""
+    titleField.text = storedTitle
     descriptionField.focusText()
   }
 
@@ -71,54 +79,30 @@ FocusScope {
 
   function hide() {
     saveAll()
-    forgetTyping()
+    // Leaving the task drops typing the store refused.
+    titleEdited = false
     taskId = ""
   }
 
-  // Saves now instead of after the typing pause. While the store refuses
-  // changes (it shows an error), the typed fields stay marked: leaving one
-  // keeps what was typed, and a later save writes it once the store can.
+  // Saves now instead of after the typing pause, as in Description.
   function save() {
     saveTimer.stop()
     checklist.save()
-    if (!task || !(titleEdited || descriptionEdited)) return
-    store.edit(taskId, titleEdited ? titleField.text : null, descriptionEdited ? descriptionField.text : null)
-    if (store.error === "") forgetTyping()
-    remember()
-  }
-
-  function remember() {
+    descriptionField.save()
+    if (!task || !titleEdited) return
+    store.edit(taskId, titleField.text, null)
+    if (store.error === "") titleEdited = false
     storedTitle = task ? task.text : ""
-    storedDescription = task ? task.description : ""
   }
 
-  // Leaving the task drops typing the store refused.
-  function forgetTyping() {
-    titleEdited = false
-    descriptionEdited = false
-  }
-
-  // Shows what is stored in the fields not waiting to be saved. The field
-  // with the cursor only follows changes from elsewhere: the store trims what
-  // is typed, and that would take away the space before the next word.
   function refresh() {
     if (!task) return
-    if (!titleEdited && (!titleField.activeFocus || task.text !== storedTitle)) follow(titleField, task.text)
-    if (!descriptionEdited && (!descriptionField.typing || task.description !== storedDescription))
-      follow(descriptionField, task.description)
-    remember()
-  }
-
-  function follow(field, text) {
-    if (field.text === text) return
-    var cursor = field.cursorPosition
-    field.text = text
-    field.cursorPosition = Math.min(cursor, text.length)
-  }
-
-  function leaveField() {
-    save()
-    refresh()
+    if (!titleEdited && titleField.text !== task.text && (!titleField.activeFocus || task.text !== storedTitle)) {
+      var cursor = titleField.cursorPosition
+      titleField.text = task.text
+      titleField.cursorPosition = Math.min(cursor, titleField.length)
+    }
+    storedTitle = task.text
   }
 
   // A task deleted elsewhere closes here. Changes from elsewhere (the other
@@ -146,45 +130,49 @@ FocusScope {
 
     RowLayout {
       Layout.fillWidth: true
+      spacing: Style.spacing.lg
 
       Ui.Button {
-        iconText: ""
+        Layout.alignment: Qt.AlignTop
+        iconText: "\uf053"
         text: "Back"
         foreground: detail.foreground
         fontFamily: detail.fontFamily
         tooltipText: "Esc"
         onClicked: detail.backRequested()
       }
-      Item { Layout.fillWidth: true }
-      Ui.Button {
-        id: startButton
-        iconText: "\uf251"
-        text: detail.task && Tasks.startOf(detail.task) ? Tasks.startLabel(Tasks.startOf(detail.task), detail.store.today) : "Start"
-        bordered: true
-        enabled: !detail.done
-        foreground: detail.done ? detail.dim : detail.foreground
-        fontFamily: detail.fontFamily
-        onClicked: detail.dateRequested("start", startButton)
-      }
-      Ui.Button {
-        id: dueButton
-        iconText: "\uf073"
-        text: detail.task && detail.task.due ? Tasks.dueInfo(detail.task.due, detail.store.today).label : "Due"
-        bordered: true
-        enabled: !detail.done
-        foreground: detail.done ? detail.dim : detail.foreground
-        fontFamily: detail.fontFamily
-        onClicked: detail.dateRequested("due", dueButton)
-      }
-      Ui.Button {
-        id: repeatButton
-        iconText: "\udb81\udc56"
-        text: detail.task && Tasks.repeatLabel(detail.task.repeat) || "Repeat"
-        bordered: true
-        enabled: !detail.done
-        foreground: detail.done ? detail.dim : detail.foreground
-        fontFamily: detail.fontFamily
-        onClicked: detail.dateRequested("repeat", repeatButton)
+      // From the right; what does not fit goes on in the next line.
+      Flow {
+        id: choices
+        Layout.fillWidth: true
+        layoutDirection: Qt.RightToLeft
+        spacing: Style.spacing.sm
+
+        Choice {
+          id: repeatButton
+          iconText: "\udb81\udc56"
+          text: detail.task && Tasks.repeatLabel(detail.task.repeat) || "Repeat"
+          onClicked: detail.dateRequested("repeat", repeatButton)
+        }
+        Choice {
+          id: dueButton
+          iconText: "\uf073"
+          text: detail.task && detail.task.due ? Tasks.dueInfo(detail.task.due, detail.store.today).label : "Due"
+          onClicked: detail.dateRequested("due", dueButton)
+        }
+        Choice {
+          id: startButton
+          iconText: "\uf251"
+          text: detail.task && Tasks.startOf(detail.task) ? Tasks.startLabel(Tasks.startOf(detail.task), detail.store.today) : "Start"
+          onClicked: detail.dateRequested("start", startButton)
+        }
+        Choice {
+          id: placeButton
+          iconText: "\uf07b"
+          text: detail.placed ? List.placeLabel(detail.store.tasks, detail.task.parent) : detail.task ? List.noPlace(detail.task) : ""
+          tooltipText: detail.placed ? List.pathOf(detail.store.tasks, detail.task.parent) + " (Ctrl+L)" : "The area or project it is in (Ctrl+L)"
+          onClicked: detail.moveRequested(placeButton)
+        }
       }
     }
 
@@ -210,7 +198,10 @@ FocusScope {
         detail.titleEdited = true
         saveTimer.restart()
       }
-      onActiveFocusChanged: if (!activeFocus) detail.leaveField()
+      onActiveFocusChanged: if (!activeFocus) {
+        detail.save()
+        detail.refresh()
+      }
     }
 
     Text {
@@ -249,17 +240,14 @@ FocusScope {
       Layout.fillHeight: true
       Layout.preferredHeight: Math.max(Style.space(180), implicitHeight)
       Layout.minimumHeight: Style.space(80)
+      store: detail.store
+      taskId: detail.taskId
       foreground: detail.foreground
       background: detail.background
       accent: detail.accent
       fontFamily: detail.fontFamily
       shortcutTarget: detail.shortcutTarget
       onLeftUp: checklist.focusAdd()
-      onTyped: {
-        detail.descriptionEdited = true
-        saveTimer.restart()
-      }
-      onTypingEnded: detail.leaveField()
     }
   }
 }
