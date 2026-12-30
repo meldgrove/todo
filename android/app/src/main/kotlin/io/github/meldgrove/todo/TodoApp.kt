@@ -7,6 +7,7 @@ import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
 class TodoApp : Application() {
@@ -18,6 +19,9 @@ class TodoApp : Application() {
         private set
     lateinit var sync: SyncClient
         private set
+
+    /** Text another app shared, until it is taken over as a new task. */
+    val shared = MutableStateFlow<Task?>(null)
 
     override fun onCreate() {
         super.onCreate()
@@ -31,16 +35,27 @@ class TodoApp : Application() {
         })
     }
 
-    /** A change made by the person. */
-    fun edit(change: (List<Task>) -> List<Task>) {
-        scope.launch { if (store.edit(change)) sync.changed() }
+    /** A change made by the person. done: gets the tasks before and after, once they are saved, unless nothing changed. */
+    fun edit(change: (List<Task>) -> List<Task>, done: (List<Task>, List<Task>) -> Unit) {
+        scope.launch {
+            store.load()
+            val before = store.list.value.tasks
+            if (!store.edit(change)) return@launch
+            sync.changed()
+            done(before, store.list.value.tasks)
+        }
     }
+
+    fun edit(change: (List<Task>) -> List<Task>) = edit(change) { _, _ -> }
 
     /** Adds each line as an item. */
     fun addItems(id: String, text: String) = edit { it.addItems(id, text, System.currentTimeMillis(), Math.random(), store.list.value.removedItems(id)) }
 
-    /** Finishes a task or opens it again. */
-    fun setDone(id: String, done: Boolean) = edit { it.setDone(id, done, System.currentTimeMillis(), store.list.value.sync?.deleted?.keys.orEmpty()) }
+    /** Finishes tasks or opens them again. */
+    fun setDone(ids: List<String>, done: Boolean, then: (List<Task>, List<Task>) -> Unit) = edit({ tasks ->
+        val deleted = store.list.value.sync?.deleted?.keys.orEmpty()
+        ids.fold(tasks) { list, id -> list.setDone(id, done, System.currentTimeMillis(), deleted) }
+    }, then)
 
     /** The app is on the screen: connected all the time. */
     fun opened() {

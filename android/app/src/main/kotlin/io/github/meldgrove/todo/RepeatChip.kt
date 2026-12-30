@@ -4,16 +4,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -48,14 +45,10 @@ fun repeatLabel(repeat: Repeat): String {
 }
 
 @Composable
-fun RepeatButton(repeat: String?, enabled: Boolean = true, onPick: (Repeat?) -> Unit) {
+fun RepeatChip(repeat: String?, onPick: (Repeat?) -> Unit) {
     val now = repeat?.let(Repeat::parse)
     var open by rememberSaveable { mutableStateOf(false) }
-    OutlinedButton(onClick = { open = true }, enabled = enabled) {
-        SmallIcon(R.drawable.ic_repeat)
-        Spacer(Modifier.width(8.dp))
-        Text(now?.let { repeatLabel(it) } ?: stringResource(R.string.repeat))
-    }
+    Chip(R.drawable.ic_repeat, stringResource(R.string.repeat), now?.let { repeatLabel(it) }) { open = true }
     if (open) RepeatDialog(now, onClose = { open = false }) {
         open = false
         // The same again keeps the day of the month.

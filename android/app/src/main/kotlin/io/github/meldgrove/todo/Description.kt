@@ -8,10 +8,10 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -24,6 +24,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -67,7 +68,8 @@ fun Description(draft: Draft, stored: String) {
     val manager = LocalFocusManager.current
     var focused by remember { mutableStateOf(false) }
     var typed by remember { mutableStateOf(TextFieldValue(draft.text, TextRange(draft.cursor.coerceIn(0, draft.text.length)))) }
-    TextField(
+    val style = MaterialTheme.typography.bodyMedium
+    BasicTextField(
         // The text may have changed on another device.
         if (typed.text == draft.text) typed else TextFieldValue(draft.text, TextRange(typed.selection.end.coerceAtMost(draft.text.length))),
         {
@@ -81,10 +83,13 @@ fun Description(draft: Draft, stored: String) {
                 editing = false
             }
             focused = it.isFocused
-        },
-        colors = plainField(), placeholder = { Text(stringResource(R.string.description)) },
+        }.padding(horizontal = 16.dp, vertical = 8.dp),
+        textStyle = style.copy(color = MaterialTheme.colorScheme.onSurface), cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-    )
+    ) { field ->
+        if (draft.text.isEmpty()) Text(stringResource(R.string.description), color = MaterialTheme.colorScheme.onSurfaceVariant, style = style)
+        field()
+    }
     LaunchedEffect(Unit) { if (editing) focus.requestFocus() }
     // Closing the keyboard ends the editing.
     val keyboard = WindowInsets.isImeVisible
@@ -127,7 +132,7 @@ private fun Formatted(text: String, onEdit: (line: Int) -> Unit) {
             lines.forEach { line ->
                 val marker = line.marker?.let { "$it " }.orEmpty()
                 val indent = if (line.kind == LineKind.QUOTE) 16.sp else ((line.level ?: 0) * 20).takeIf { line.kind == LineKind.ITEM }?.sp ?: 0.sp
-                val hang = if (marker.isEmpty()) 0f else with(density) { measurer.measure(marker, type.bodyLarge).size.width.toSp().value }
+                val hang = if (marker.isEmpty()) 0f else with(density) { measurer.measure(marker, type.bodyMedium).size.width.toSp().value }
                 starts += length
                 withStyle(ParagraphStyle(textIndent = TextIndent(indent, (indent.value + hang).sp))) {
                     append(marker)
@@ -150,7 +155,7 @@ private fun Formatted(text: String, onEdit: (line: Int) -> Unit) {
     Text(
         shown,
         Modifier.fillMaxWidth()
-            .pointerInput(Unit) { awaitEachGesture { touched = awaitFirstDown(requireUnconsumed = false, PointerEventPass.Initial).position.y - 16.dp.toPx() } }
+            .pointerInput(Unit) { awaitEachGesture { touched = awaitFirstDown(requireUnconsumed = false, PointerEventPass.Initial).position.y - 8.dp.toPx() } }
             .clickable(onClickLabel = label) {
                 val y = touched
                 touched = null
@@ -158,7 +163,7 @@ private fun Formatted(text: String, onEdit: (line: Int) -> Unit) {
                 val at = if (y == null) shown.length else layout?.let { it.getLineStart(it.getLineForVerticalPosition(y)) } ?: 0
                 onEdit(lines.getOrNull(starts.indexOfLast { it <= at })?.line ?: 0)
             }
-            .padding(16.dp),
-        style = type.bodyLarge, onTextLayout = { layout = it },
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        style = type.bodyMedium, onTextLayout = { layout = it },
     )
 }

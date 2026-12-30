@@ -5,18 +5,16 @@
     <string name="to_do">To do</string>
     <string name="done">Done</string>
     <string name="starred">Starred</string>
-    <string name="overdue">Overdue</string>
     <string name="today">Today</string>
     <string name="tomorrow">Tomorrow</string>
     <string name="yesterday">Yesterday</string>
     <string name="upcoming">Upcoming</string>
-    <string name="no_date">No date</string>
     <string name="someday">Someday</string>
     <string name="search">Search</string>
-    <string name="search_hint">Finds words in titles, descriptions, and checklists.</string>
+    <string name="search_hint">Finds words in titles, notes, and checklists.</string>
     <string name="search_empty">Nothing found.</string>
     <string name="clear_search">Clear the search</string>
-    <string name="edit_description">Edit the description</string>
+    <string name="edit_description">Edit the notes</string>
     <string name="add_checklist">Checklist</string>
     <string name="add_item">Add an item</string>
     <string name="move">Move</string>
@@ -38,17 +36,77 @@
     <plurals name="after_weeks"><item quantity="one">%d week after it is done</item><item quantity="other">%d weeks after it is done</item></plurals>
     <plurals name="after_months"><item quantity="one">%d month after it is done</item><item quantity="other">%d months after it is done</item></plurals>
     <plurals name="after_years"><item quantity="one">%d year after it is done</item><item quantity="other">%d years after it is done</item></plurals>
-    <string name="next_monday">Next Monday</string>
-    <string name="focus_empty">Nothing starred, due, or started</string>
-    <string name="to_do_empty">No open tasks</string>
+    <string name="focus_empty">That was everything for today.</string>
     <string name="done_empty">Nothing done yet</string>
+    <string name="inbox">Inbox</string>
+    <string name="anytime">Anytime</string>
+    <string name="projects">Projects</string>
+    <string name="tasks">Tasks</string>
+    <string name="areas_and_projects">Areas and projects</string>
+    <string name="project">Project</string>
+    <string name="area">Area</string>
+    <string name="project_help">Something with an end: it holds tasks, and headings if you like.</string>
+    <string name="area_help">A part of your life that goes on, like Home or Work. It holds projects and tasks.</string>
+    <string name="new_place">New…</string>
+    <string name="new_project">New project</string>
+    <string name="new_area">New area</string>
+    <string name="new_heading">New heading</string>
+    <string name="create">Create</string>
+    <string name="name">Name</string>
+    <string name="rename">Rename</string>
+    <string name="new_task">New task</string>
+    <string name="added_to">Added to %1$s</string>
+    <string name="plan">When</string>
+    <string name="pick_day">Pick a day</string>
+    <string name="no_day">No day</string>
+    <string name="monday">Monday</string>
+    <string name="due_date">Due date</string>
+    <string name="no_due_date">No due date</string>
+    <string name="due_day">due %1$s</string>
+    <string name="due_here">due</string>
+    <string name="due_moved">due date moved too</string>
+    <string name="due_removed">due date removed</string>
+    <string name="star_removed">star removed</string>
+    <string name="place">Project or area</string>
+    <string name="move_to">Move to</string>
+    <string name="move_to_area">Move to an area</string>
+    <string name="no_place">No project or area</string>
+    <string name="no_area">No area</string>
+    <string name="no_places_yet">There are no projects or areas yet. Add one in the sidebar.</string>
+    <string name="moved_to">Moved to %1$s</string>
+    <string name="moved_out">Moved out</string>
+    <string name="note">note</string>
+    <string name="mark_open">Open again</string>
+    <string name="open_again">Open again</string>
+    <string name="finish_project">Finish project</string>
+    <string name="finish_title">Finish this project?</string>
+    <string name="project_done">Project done</string>
+    <string name="delete_named">Delete “%1$s”?</string>
+    <string name="delete_area_text">Its projects and tasks stay, without an area. It is deleted on all your devices.</string>
+    <string name="delete_heading_text">Its tasks stay in the project. It is deleted on all your devices.</string>
+    <string name="clear_text">Finished projects go too. They are deleted on all your devices.</string>
+    <string name="lists">Lists</string>
+    <string name="close_lists">Back to the list</string>
+    <string name="fold">Fold up %1$s</string>
+    <string name="unfold">Unfold %1$s</string>
+    <string name="more_for">More for %1$s</string>
+    <string name="select">Select</string>
+    <string name="unselect">Stop selecting</string>
+    <string name="inbox_empty">Everything is sorted.</string>
+    <string name="anytime_empty">Tasks in projects and areas without a day show here.</string>
+    <string name="someday_empty">For what you don\'t want to do now, but not forget either.</string>
+    <string name="place_empty">No tasks here yet.</string>
+    <plurals name="many_tasks"><item quantity="one">%1$d task: %2$s</item><item quantity="other">%1$d tasks: %2$s</item></plurals>
+    <plurals name="days_late"><item quantity="one">%d day late</item><item quantity="other">%d days late</item></plurals>
+    <plurals name="selected"><item quantity="one">%d selected</item><item quantity="other">%d selected</item></plurals>
+    <plurals name="in_inbox"><item quantity="one">%d task in the inbox</item><item quantity="other">%d tasks in the inbox</item></plurals>
+    <plurals name="finish_text"><item quantity="one">Its open task is finished too.</item><item quantity="other">Its %d open tasks are finished too.</item></plurals>
+    <plurals name="delete_many"><item quantity="one">Delete %d task?</item><item quantity="other">Delete %d tasks?</item></plurals>
+    <plurals name="delete_project_text"><item quantity="one">Its task is deleted with it, on all your devices.</item><item quantity="other">Its %d tasks are deleted with it, on all your devices.</item></plurals>
     <string name="add_task">Add task</string>
     <string name="add">Add</string>
     <string name="title">Title</string>
-    <string name="description">Description</string>
-    <string name="start">Start</string>
-    <string name="from_day">from %1$s</string>
-    <string name="since_day">since %1$s</string>
+    <string name="description">Notes</string>
     <string name="due">Due</string>
     <string name="star">Star</string>
     <string name="unstar">Remove star</string>
@@ -56,9 +114,8 @@
     <string name="close">Close</string>
     <string name="delete">Delete</string>
     <string name="delete_title">Delete this task?</string>
-    <string name="delete_text">It is deleted on all your devices.</string>
+    <string name="delete_text">It is gone on all your devices.</string>
     <string name="cancel">Cancel</string>
-    <string name="pick_date">Pick a date</string>
     <string name="type_date">fri, 15 jan, in 3 days</string>
     <string name="ok">OK</string>
     <string name="undo">Undo</string>

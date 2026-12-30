@@ -1,5 +1,6 @@
 package io.github.meldgrove.todo
 
+import java.io.Serializable
 import java.text.Normalizer
 import java.time.DateTimeException
 import java.time.Instant
@@ -47,7 +48,7 @@ data class Task(
     /** Its place in a list and in Focus, null until somebody moves it: see orderKey. */
     val order: String? = null,
     val focusOrder: String? = null,
-) {
+) : Serializable {
     val open get() = doneAt == null
     val startDate: LocalDate? get() = start?.takeIf { it != SOMEDAY }?.let(LocalDate::parse)
     val dueDate: LocalDate? get() = due?.let(LocalDate::parse)
@@ -347,6 +348,9 @@ private fun fold(text: String) = accents.replace(Normalizer.normalize(text.lower
 private fun searchWords(query: String) = fold(query).split(gaps).filter { it.isNotEmpty() }
 private val Task.searchLines get() = description.split('\n') + items.map { it.text }
 
+/** Whether all words of the query are in the title, also as a part of a word. */
+fun Task.matches(query: String) = fold(text).let { title -> searchWords(query).all { it in title } }
+
 class Found(val places: List<Task>, val open: List<Task>, val done: List<Task>)
 
 /**
@@ -357,12 +361,11 @@ class Found(val places: List<Task>, val open: List<Task>, val done: List<Task>)
 fun List<Task>.search(query: String, today: LocalDate): Found {
     val words = searchWords(query)
     if (words.isEmpty()) return Found(emptyList(), emptyList(), emptyList())
-    fun inTitle(task: Task) = fold(task.text).let { title -> words.all { it in title } }
     fun pick(tasks: List<Task>): List<Task> {
-        val (first, others) = tasks.partition (::inTitle)
+        val (first, others) = tasks.partition { it.matches(query) }
         return first + others.filter { task -> fold(task.text + "\n" + task.searchLines.joinToString("\n")).let { all -> words.all { it in all } } }
     }
-    return Found(filter { it.open && (it.kind == Kind.AREA || it.kind == Kind.PROJECT) && inTitle(it) }, pick(openGroups(today).values.flatten()), pick(done()))
+    return Found(filter { it.open && (it.kind == Kind.AREA || it.kind == Kind.PROJECT) && it.matches(query) }, pick(openGroups(today).values.flatten()), pick(done()))
 }
 
 /** The line of the description or the checklist with the first word that the title does not have, or "". A long one starts shortly before it. */
