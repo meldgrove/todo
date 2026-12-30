@@ -22,6 +22,7 @@
     <string name="star">Markieren</string>
     <string name="unstar">Markierung entfernen</string>
     <string name="back">Zurück</string>
+    <string name="close">Schließen</string>
     <string name="delete">Löschen</string>
     <string name="delete_title">Diese Aufgabe löschen?</string>
     <string name="delete_text">Sie wird auf allen deinen Geräten gelöscht.</string>
