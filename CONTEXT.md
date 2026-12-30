@@ -35,7 +35,8 @@ The words the code, the tests, and the README use for To Do's parts.
   is done. **Next task** (`nextTask`): the one that finishing it adds.
 - **Tasks file**: `tasks.json` in `$XDG_STATE_HOME/omarchy-todo/`, loaded and
   saved by `TaskStore.qml`. The store never writes over a file it cannot
-  read; while it shows an error, it refuses changes.
+  read; while it shows an error, it refuses changes. Its **content** is the
+  tasks with the state of sync; `tasksfile.js` says how it changes.
 - **Surface**: where the list shows: the **window** (all lists), the
   **drop-down** (only Focus), or **quick add** (only the field for a new
   task, no list). The drop-down and quick add are one view.

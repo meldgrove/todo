@@ -6,7 +6,7 @@ import { hostname } from "node:os"
 import { createInterface } from "node:readline/promises"
 import { parseArgs } from "node:util"
 import { Device, syncOnce } from "./device.mjs"
-import { Places, Sync, Tasks } from "./engine.mjs"
+import { Places, Sync, Tasks, TasksFile } from "./engine.mjs"
 import { Files } from "./files.mjs"
 import * as Hub from "./hub.mjs"
 
@@ -117,7 +117,7 @@ async function send() {
 
 async function start(config) {
   files.setConfig(config)
-  await files.update(({ tasks, sync }) => ({ tasks, sync: sync ? { ...sync, device: config.device } : Sync.start(tasks, config.device) }))
+  await files.update((content) => TasksFile.receive(content, { event: "joined", device: config.device }))
   if (!(await syncOnce(files))) throw new Error("This device was added, but the first sync did not finish. Try: todo sync")
   console.log(`Synced. ${Tasks.countOpen(files.read().tasks)} open tasks.`)
 }

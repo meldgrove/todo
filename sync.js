@@ -4,8 +4,8 @@
 // Sync without QML or network: which change to a task is newer, what still
 // has to be sent, and how changes from other devices are merged. docs/sync.md
 // describes the rules; android/ follows the same ones, checked against
-// test/sync-vectors.json. TaskStore.qml and sync/ (Node) load this file, the
-// tests in test/ too.
+// test/sync-vectors.json. tasksfile.js, SyncClient.qml, and sync/ (Node)
+// load this file, the tests in test/ too.
 //
 // A stamp says when and where a field was last changed:
 //   <13 digits: ms since 1970>-<4 hex digits: counter>-<8 characters: device>

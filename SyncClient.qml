@@ -3,7 +3,7 @@ import Quickshell.Io
 import "sync.js" as Sync
 
 // Keeps the store in sync with the hub, through sync/bridge.mjs. What a
-// change means is up to sync.js; the store saves the results.
+// change means is up to tasksfile.js; the store saves the results.
 Item {
   id: client
   visible: false
@@ -78,26 +78,15 @@ Item {
       pushing = false
     } else if (event === "joined") {
       busy = false
-      store.syncStep("sync-start", function(now) {
-        return { tasks: now.tasks, sync: now.sync ? Sync.change(now.sync, { device: message.device }) : Sync.start(now.tasks, message.device) }
-      })
+      store.receive(message)
       start()
-    } else if (event === "welcome") {
-      // The tasks file has no sync state when it was moved away or replaced
-      // by one from before sync.
-      step("sync-welcome", function(now) {
-        return { tasks: now.tasks, sync: Sync.connected(now.sync || Sync.start(now.tasks, message.device), message.epoch) }
-      })
-    } else if (event === "changes") {
-      step("sync-merge", function(now) { return Sync.merge(now.tasks, now.sync, message.changes) })
+    } else if (event === "welcome" || event === "changes") {
+      save(message)
     } else if (event === "ready") {
       push()
     } else if (event === "pushed") {
       pushing = false
-      step("sync-pushed", function(now) {
-        var merged = Sync.merge(now.tasks, now.sync, message.changes)
-        return { tasks: merged.tasks, sync: Sync.sent(merged.tasks, merged.sync, message.acks) }
-      })
+      save(message)
       push()
     } else if (event === "pair") {
       busy = false
@@ -122,8 +111,8 @@ Item {
 
   // While the store refuses changes (it shows an error), nothing may count as
   // merged, so the connection ends; it starts again from what is saved.
-  function step(action, change) {
-    if (!store.syncStep(action, change)) bridge.running = false
+  function save(message) {
+    if (!store.receive(message)) bridge.running = false
   }
 
   Connections {
