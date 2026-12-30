@@ -32,10 +32,10 @@
 //
 // Events: { type: ... }
 //   key           name ("Escape", "Enter", "Up", "Down", "Ctrl+D", "Ctrl+F",
-//                 "Ctrl+1" to "Ctrl+3", "Ctrl+?"), from: "title" (the title
-//                 field, before it handles the key), "description" (passed
-//                 on by the typed task's description), or "other" (passed on
-//                 by anything else, the title field included)
+//                 "Alt+1" to "Alt+3", "Ctrl+?"), from: "title" (the title
+//                 field, before it handles the key), "description" (the typed
+//                 task's description, likewise), or "other" (anything else,
+//                 also what the title field passes on)
 //   typed         the typed task's title or description was typed in
 //   describe      Tab in the title field
 //   descriptionLeft  empty: whether the description left was empty
@@ -159,9 +159,9 @@ function key(r, event, ctx) {
     toggleShortcuts(r)
     return true
   }
-  if (name === "Ctrl+1" || ((name === "Ctrl+2" || name === "Ctrl+3") && ctx.surface === "window")) {
+  if (name === "Alt+1" || ((name === "Alt+2" || name === "Alt+3") && ctx.surface === "window")) {
     back(r)
-    setTab(r, name === "Ctrl+1" ? "focus" : name === "Ctrl+2" ? "open" : "done")
+    setTab(r, name === "Alt+1" ? "focus" : name === "Alt+2" ? "open" : "done")
     return true
   }
   // In the description, the arrow keys stay with the text.

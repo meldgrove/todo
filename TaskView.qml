@@ -108,7 +108,10 @@ FocusScope {
   // passed on to the view. Returns whether it was a shortcut.
   function key(event, from) {
     var name = keyName(event)
-    return name !== "" && send({ type: "key", name: name, from: from })
+    if (name === "") return false
+    // Text fields type the digit of Alt+1 to Alt+3, so no field gets them,
+    // also where they do nothing.
+    return send({ type: "key", name: name, from: from }) || name.indexOf("Alt+") === 0
   }
 
   // The key as list.js names it; "" for a key that is no shortcut.
@@ -119,10 +122,13 @@ FocusScope {
     if (mods & Qt.ControlModifier) {
       if (key === Qt.Key_D) return "Ctrl+D"
       if (key === Qt.Key_F) return "Ctrl+F"
-      if (key === Qt.Key_1) return "Ctrl+1"
-      if (key === Qt.Key_2) return "Ctrl+2"
-      if (key === Qt.Key_3) return "Ctrl+3"
       if (key === Qt.Key_Question || (key === Qt.Key_Slash && (mods & Qt.ShiftModifier))) return "Ctrl+?"
+      return ""
+    }
+    if (mods === Qt.AltModifier) {
+      if (key === Qt.Key_1) return "Alt+1"
+      if (key === Qt.Key_2) return "Alt+2"
+      if (key === Qt.Key_3) return "Alt+3"
       return ""
     }
     if (mods !== 0) return ""
@@ -190,7 +196,7 @@ FocusScope {
         foreground: view.foreground
         fontFamily: view.fontFamily
         tooltipText: view.inWindow
-          ? "Starred and due today (Ctrl+1)"
+          ? "Starred and due today (Alt+1)"
           : "Starred and due today. All tasks are in the window (Super+Shift+Alt+T)."
         onClicked: view.send({ type: "tab", tab: "focus" })
       }
@@ -202,7 +208,7 @@ FocusScope {
         selected: view.ui.tab === "open"
         foreground: view.foreground
         fontFamily: view.fontFamily
-        tooltipText: "Ctrl+2"
+        tooltipText: "Alt+2"
         onClicked: view.send({ type: "tab", tab: "open" })
       }
       Ui.Button {
@@ -213,7 +219,7 @@ FocusScope {
         selected: view.ui.tab === "done"
         foreground: view.foreground
         fontFamily: view.fontFamily
-        tooltipText: "Ctrl+3"
+        tooltipText: "Alt+3"
         onClicked: view.send({ type: "tab", tab: "done" })
       }
       Item { Layout.fillWidth: true }
@@ -330,6 +336,8 @@ FocusScope {
         foreground: view.foreground
         accent: view.accent
         font.family: view.fontFamily
+        // Shortcuts first, as in the title field.
+        Keys.forwardTo: [view]
         Keys.onReturnPressed: function(event) {
           if (event.modifiers & Qt.ControlModifier) view.submit()
           else event.accepted = false
@@ -632,6 +640,7 @@ FocusScope {
     accent: view.accent
     urgent: view.urgent
     fontFamily: view.fontFamily
+    shortcutTarget: view
     onBackRequested: view.focusInput()
   }
 
