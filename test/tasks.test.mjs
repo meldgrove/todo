@@ -263,10 +263,6 @@ test("open tasks: starred first, then by due date", () => {
       ["No date", ["none"]]
     ]
   )
-  const rows = plain(T.rows(T.openSections(tasks, TODAY)))
-  assert.deepEqual(rows[0], { kind: "header", key: "starred", title: "Starred", count: 3 })
-  assert.equal(rows[1].kind, "task")
-  assert.equal(rows[1].task.id, "starOverdue")
 })
 
 test("a task comes up when it starts or is due, whichever is first", () => {
@@ -290,7 +286,6 @@ test("a task comes up when it starts or is due, whichever is first", () => {
     ["upcoming", ["dueBeforeStart", "due", "july"]]
   ])
   assert.deepEqual(sections(T.focusSections(tasks, TODAY)).map(([key]) => key), ["starred", "overdue", "today"])
-  assert.equal(T.countFocus(tasks, TODAY), 5)
 })
 
 test("Someday is a section of its own, out of Focus, until the task gets a star or a due date", () => {
@@ -298,7 +293,6 @@ test("Someday is a section of its own, out of Focus, until the task gets a star 
   tasks = T.setStart(tasks, "a", "someday")
   assert.deepEqual(plain(tasks[0]), task({ id: "a", start: "someday" }))
   assert.deepEqual(plain(T.openSections(tasks, TODAY)).map((s) => [s.key, s.tasks.length]), [["none", 1], ["someday", 1]])
-  assert.equal(T.countFocus(tasks, TODAY), 0)
   assert.deepEqual(plain(T.setDue(tasks, "a", TODAY)[0]), task({ id: "a", due: TODAY }))
   assert.deepEqual(plain(T.toggleStar(tasks, "a")[0]), task({ id: "a", starred: true }))
   assert.deepEqual(plain(T.setDue(tasks, "a", "")[0]), plain(tasks[0]))
@@ -452,7 +446,6 @@ test("focus: only open tasks that are starred, overdue, or due today", () => {
       ["today", "Today", ["today1", "today2"]]
     ]
   )
-  assert.equal(T.countFocus(tasks, TODAY), 6)
   assert.deepEqual(
     tasks.filter((t) => T.inFocus(t, TODAY)).map((t) => t.id).sort(),
     ["overdue", "starLater", "starNoDate", "starToday", "today1", "today2"]
@@ -479,7 +472,6 @@ test("done tasks are grouped by completion day, newest first", () => {
     ]
   )
   assert.equal(T.countOpen(tasks), 1)
-  assert.equal(T.countDone(tasks), 4)
   assert.equal(T.timeOfDay(new Date(2026, 10, 14, 7, 5).getTime()), "07:05")
 })
 

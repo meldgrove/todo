@@ -6,14 +6,28 @@ import qs.Ui as Ui
 import "tasks.js" as Tasks
 import "markdown.js" as Markdown
 
-// A task's description: its Markdown formatted, and as it was typed while it
-// is edited. A click or Enter edits it, and going to another field formats it
-// again. An empty one is always ready to type in.
+// The description of a task or project: its Markdown formatted, and as it was
+// typed while it is edited. A click or Enter edits it, and going to another
+// field formats it again. An empty one is always ready to type in. Changes
+// save shortly after typing stops and when the text loses focus.
 FocusScope {
   id: box
 
-  property alias text: field.text
-  property alias cursorPosition: field.cursorPosition
+  property var store: null
+  // The task or project whose description this is, "" for none.
+  property string taskId: ""
+  readonly property var task: store && taskId !== "" ? Tasks.findTask(store.tasks, taskId) : null
+  // The one the text is from: it still has to be saved when taskId changes.
+  property string shownId: ""
+  // Typed in since the last save. Only then the text is saved, so it never
+  // overwrites a change from elsewhere.
+  property bool edited: false
+  // What was stored when the text last showed or saved it: anything else
+  // comes from elsewhere, such as another device.
+  property string stored: ""
+
+  // Shows no fill or border until hovered or focused (TextBox).
+  property alias quiet: field.quiet
   // Whether the cursor is in the text.
   readonly property alias typing: field.activeFocus
   property bool editing: false
@@ -26,13 +40,51 @@ FocusScope {
   // Gets the keys before the text does, as in TaskDetail.
   property Item shortcutTarget: null
 
-  // Something was typed.
-  signal typed()
-  // The cursor left the text.
-  signal typingEnded()
   signal leftUp()
 
   implicitHeight: formatted ? scroll.contentHeight : field.implicitHeight
+
+  onTaskIdChanged: {
+    save()
+    // What the store refused is dropped.
+    edited = false
+    shownId = taskId
+    stored = task ? task.description : ""
+    field.text = stored
+    editing = false
+  }
+  // Changes from elsewhere (the other view, the file).
+  onTaskChanged: refresh()
+
+  // Saves now instead of after the typing pause. While the store refuses
+  // changes (it shows an error), the text stays marked: a later save writes
+  // it once the store can.
+  function save() {
+    saveTimer.stop()
+    if (!edited || !Tasks.findTask(store.tasks, shownId)) return
+    store.edit(shownId, null, field.text)
+    if (store.error === "") edited = false
+    if (task && taskId === shownId) stored = task.description
+  }
+
+  // Shows what is stored while nothing waits to be saved. With the cursor in
+  // it, the text only follows changes from elsewhere: the store trims what is
+  // typed, and that would take away the space before the next word.
+  function refresh() {
+    if (!task || taskId !== shownId) return
+    if (!edited && field.text !== task.description && (!typing || task.description !== stored)) {
+      var cursor = field.cursorPosition
+      field.text = task.description
+      field.cursorPosition = Math.min(cursor, field.length)
+    }
+    stored = task.description
+  }
+
+  Timer {
+    id: saveTimer
+    interval: 500
+    onTriggered: box.save()
+  }
 
   // To the formatted text, or into the text when it shows as typed.
   function focusText() {
@@ -73,10 +125,17 @@ FocusScope {
       font.family: box.fontFamily
       Keys.forwardTo: [box.shortcutTarget]
       Keys.onBacktabPressed: box.leftUp()
-      onTextChanged: if (activeFocus) box.typed()
+      onTextChanged: if (activeFocus) {
+        box.edited = true
+        saveTimer.restart()
+      }
       onActiveFocusChanged: {
-        if (activeFocus) box.editing = true
-        else box.typingEnded()
+        if (activeFocus) {
+          box.editing = true
+        } else {
+          box.save()
+          box.refresh()
+        }
       }
     }
   }
