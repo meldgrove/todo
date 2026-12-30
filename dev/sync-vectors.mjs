@@ -212,7 +212,7 @@ function lists() {
   const make = (i, kind) => ({
     id: `t${i}`, text: `Task ${i}`, description: "", checklist: {}, start: kind || pick(3) ? null : pick(4) ? Tasks.addDays(TODAY, pick(50) - 5) : "someday",
     due: kind || pick(4) ? null : Tasks.addDays(TODAY, pick(60) - 5), repeat: pick(8) ? null : "1w", starred: !kind && pick(9) === 0,
-    createdAt: START + pick(30), doneAt: kind === "area" || kind === "heading" || pick(8) ? null : START + i * 1000,
+    createdAt: START + pick(5), doneAt: kind === "area" || kind === "heading" || pick(8) ? null : START + i * 1000,
     kind, parent: pick(5) ? `t${pick(18)}` : null, order: pick(3) ? null : Places.timeKey(START + pick(30)), focusOrder: pick(4) ? null : Places.between("", "z".repeat(1 + pick(3)))
   })
   let tasks = kinds.map((kind, i) => make(i, kind))

@@ -182,12 +182,24 @@ private fun inFocusOrder(today: LocalDate): Comparator<Task> {
 /** A new parent, or none. */
 class To(val parent: String?)
 
+/** Tasks made in the same moment have the same place. Nothing fits between them until first and those after it get places of their own. */
+private fun List<Task>.spread(first: Task): List<Task> {
+    val same = first.orderKey
+    val next = map { it.orderKey }.filter { it > same }.minOrNull()
+    var low = same
+    val keys = filter { it.orderKey == same && it.id >= first.id }.sortedWith(byOrder).associate { task -> task.id to between(low, next).also { low = it } }
+    return map { task -> keys[task.id]?.let { task.copy(order = it) } ?: task }
+}
+
 /** Puts a task, project, area, or heading between two others, either null at an end. to: null when it stays in its parent. */
 fun List<Task>.move(id: String, before: String?, after: String?, now: Long, to: To? = null): List<Task> {
     if (before == id || after == id) return this
-    val key = keyBetween(find { it.id == before }, find { it.id == after }, now)
+    val low = find { it.id == before }
+    val high = find { it.id == after }
+    val apart = if (low != null && high != null && low.orderKey == high.orderKey) spread(high) else this
+    val key = keyBetween(low, apart.find { it.id == after }, now)
     if (!isOrder(key)) return this
-    return change(id) { it.copy(order = key, parent = if (to == null) it.parent else to.parent) }
+    return apart.change(id) { it.copy(order = key, parent = if (to == null) it.parent else to.parent) }
 }
 
 /** Moves a task to a place in the Focus list. Tasks after it that nobody has moved yet get their places too: they stay after it. */

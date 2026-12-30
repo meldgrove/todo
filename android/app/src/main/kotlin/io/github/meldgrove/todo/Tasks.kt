@@ -336,8 +336,8 @@ fun List<Task>.openGroups(today: LocalDate): Map<Group, List<Task>> =
         }
     }.toSortedMap()
 
-/** Done tasks and projects, the latest first. */
-fun List<Task>.done() = filter { !it.open && (it.kind == null || it.kind == Kind.PROJECT) }.sortedByDescending { it.doneAt }
+/** Done tasks and projects, the last one first. A project comes before the tasks that were finished with it. */
+fun List<Task>.done() = filter { !it.open && (it.kind == null || it.kind == Kind.PROJECT) }.sortedWith(compareByDescending<Task> { it.doneAt }.thenByDescending { it.kind == Kind.PROJECT })
 
 private val accents = Regex("[\\u0300-\\u036f]")
 private val gaps = Regex("[ \\t\\r\\n\\u00a0]+")

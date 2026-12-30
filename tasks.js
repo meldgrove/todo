@@ -811,7 +811,8 @@ function inFocus(task, today) {
 // Done tasks and projects grouped by the day they were completed, newest first.
 function doneSections(tasks, today) {
   var done = tasks.filter(function(t) { return t.doneAt !== null && (t.kind === null || t.kind === "project") })
-  done.sort(function(a, b) { return b.doneAt - a.doneAt })
+  // A project comes before the tasks that were finished with it.
+  done.sort(function(a, b) { return b.doneAt - a.doneAt || (b.kind === "project") - (a.kind === "project") })
   var sections = []
   var current = null
   done.forEach(function(t) {

@@ -69,6 +69,15 @@ test("a key fits between any two others, again and again", () => {
   }
 })
 
+test("a task fits between two that were made in the same moment", () => {
+  const tasks = P.move([task("a"), task("b", { createdAt: NOW + 5000 }), task("c", { createdAt: NOW + 5000 }), task("d", { createdAt: NOW + 5000 }), task("e", { createdAt: NOW + 5001 })], "a", "b", "c", NOW + 9000)
+  assert.deepEqual(ids(tasks, "inbox"), ["b", "a", "c", "d", "e"])
+})
+
+test("a finished project comes before the tasks finished with it", () => {
+  assert.deepEqual(ids(P.finishProject([task("x", { parent: "p" }), project("p"), task("y", { parent: "p" })], "p", NOW), "done"), ["p", "x", "y"])
+})
+
 test("a moved task stays between its neighbours, and new ones come last", () => {
   let tasks = [task("a"), task("b"), task("c")]
   tasks = P.move(tasks, "c", "a", "b", NOW + 100)

@@ -218,14 +218,28 @@ function anytime(ids, tasks, list) {
 
 // ---- moving -----------------------------------------------------------------------
 
+// Tasks made in the same moment have the same place. Nothing fits between them
+// until first and those after it get places of their own.
+function spread(tasks, first) {
+  var same = orderKey(first)
+  var next = tasks.map(orderKey).filter(function(key) { return key > same }).sort()[0] || null
+  var keys = {}
+  var low = same
+  tasks.filter(function(t) { return orderKey(t) === same && t.id >= first.id }).sort(byOrder).forEach(function(t) { keys[t.id] = low = between(low, next) })
+  return tasks.map(function(t) { return keys[t.id] ? Tasks.update([t], t.id, { order: keys[t.id] })[0] : t })
+}
+
 // Puts a task, project, area, or heading between two others, either null at an
 // end, into parent (an id or null). undefined: it stays in its parent.
 function move(tasks, id, before, after, now, parent) {
   var t = Tasks.findTask(tasks, id)
   if (!t || before === id || after === id) return tasks
-  var key = keyBetween(before && Tasks.findTask(tasks, before), after && Tasks.findTask(tasks, after), now)
+  var low = before && Tasks.findTask(tasks, before)
+  var high = after && Tasks.findTask(tasks, after)
+  var apart = low && high && orderKey(low) === orderKey(high) ? spread(tasks, high) : tasks
+  var key = keyBetween(low, after && Tasks.findTask(apart, after), now)
   if (!Tasks.isOrder(key)) return tasks
-  return Tasks.update(tasks, id, parent === undefined ? { order: key } : { order: key, parent: parent })
+  return Tasks.update(apart, id, parent === undefined ? { order: key } : { order: key, parent: parent })
 }
 
 // Moves a task to a place in the Focus list, from 0. Tasks after it that
