@@ -1,0 +1,310 @@
+package io.github.meldgrove.todo
+
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
+
+// Which change to a task is newer and how changes of other devices are
+// merged: the same as sync.js in the root of the repository, function by
+// function. docs/sync.md has the rules, test/sync-vectors.json tests both.
+
+private const val BEFORE_SYNC = "00000000"
+private const val MAX_TIME = 8_640_000_000_000_000
+private val stampFormat = Regex("""\d{13}-[0-9a-f]{4}-[a-z0-9]{8}""")
+
+val fieldNames = listOf("text", "description", "due", "starred", "doneAt")
+
+private fun Task.field(name: String): Any? = when (name) {
+    "text" -> text
+    "description" -> description
+    "due" -> due
+    "starred" -> starred
+    else -> doneAt
+}
+
+private fun Task.with(name: String, from: Task) = when (name) {
+    "text" -> copy(text = from.text)
+    "description" -> copy(description = from.description)
+    "due" -> copy(due = from.due)
+    "starred" -> copy(starred = from.starred)
+    else -> copy(doneAt = from.doneAt)
+}
+
+/** The state of sync, stored next to the tasks. sync.js describes the parts. */
+data class SyncState(
+    val device: String,
+    val clock: String = "",
+    val epoch: String = "",
+    val cursor: Long = 0,
+    val stamps: Map<String, Map<String, String>> = emptyMap(),
+    val extra: Map<String, Map<String, JsonArray>> = emptyMap(),
+    val deleted: Map<String, String> = emptyMap(),
+    val seen: Map<String, Long> = emptyMap(),
+    val pending: Set<String> = emptySet(),
+)
+
+data class TaskList(val tasks: List<Task>, val sync: SyncState?)
+
+/** A change of the hub. record is null when it could not be decrypted. */
+class Change(val seq: Long, val record: JsonElement?)
+class Outgoing(val id: String, val base: Long, val revision: String, val record: JsonObject)
+class Ack(val id: String, val seq: Long, val revision: String)
+
+// ---- values in JSON -----------------------------------------------------------
+
+internal fun JsonElement?.string() = (this as? JsonPrimitive)?.takeIf { it.isString }?.content
+
+/** A whole number, also when written like 1.8e12. */
+internal fun JsonElement?.long(): Long? {
+    val text = (this as? JsonPrimitive)?.takeIf { !it.isString }?.content ?: return null
+    return text.toLongOrNull() ?: text.toDoubleOrNull()?.takeIf { it % 1 == 0.0 && it in -9e15..9e15 }?.toLong()
+}
+
+private fun JsonElement.boolean() = (this as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull
+
+private fun JsonElement.plain(): Any? = when (this) {
+    JsonNull -> null
+    is JsonPrimitive -> if (isString) content else booleanOrNull ?: content.toDouble()
+    else -> this
+}
+
+// ---- stamps ---------------------------------------------------------------------
+
+private fun stamp(ms: Long, counter: Int, device: String) =
+    ms.toString().padStart(13, '0') + "-" + counter.toString(16).padStart(4, '0') + "-" + device
+
+fun nextStamp(clock: String, now: Long, device: String): String {
+    if (clock.isEmpty()) return stamp(now, 0, device)
+    val last = clock.substring(0, 13).toLong()
+    if (now > last) return stamp(now, 0, device)
+    val counter = clock.substring(14, 18).toInt(16) + 1
+    return if (counter > 0xffff) stamp(last + 1, 0, device) else stamp(last, counter, device)
+}
+
+private fun isStamp(value: String?) = value != null && stampFormat.matches(value)
+
+private fun rank(value: Any?) = when (value) {
+    null -> 0
+    is Boolean -> 1
+    is Number -> 2
+    is String -> 3
+    else -> 4
+}
+
+private fun outranks(a: Any?, b: Any?): Boolean {
+    if (rank(a) != rank(b)) return rank(a) > rank(b)
+    return when (a) {
+        null -> false
+        is Boolean -> a && !(b as Boolean)
+        is Number -> a.toDouble() > (b as Number).toDouble()
+        else -> a.toString() > b.toString()
+    }
+}
+
+// ---- state ------------------------------------------------------------------------
+
+private fun firstStamps(task: Task): Map<String, String> {
+    val created = stamp(task.createdAt, 0, BEFORE_SYNC)
+    val done = task.doneAt?.let { stamp(maxOf(it, task.createdAt), 0, BEFORE_SYNC) } ?: created
+    return fieldNames.associateWith { if (it == "doneAt") done else created }
+}
+
+/** The state when sync is turned on for these tasks. */
+fun startSync(tasks: List<Task>, device: String): SyncState {
+    val stamps = tasks.associate { it.id to firstStamps(it) }
+    return SyncState(device, clock = stamps.values.flatMap { it.values }.maxOrNull() ?: "", stamps = stamps, pending = tasks.mapTo(mutableSetOf()) { it.id })
+}
+
+/** The state after this device changed the tasks. */
+fun SyncState.changed(before: List<Task>, after: List<Task>, now: Long): SyncState {
+    if (before === after) return this
+    val clock = nextStamp(clock, now, device)
+    val old = before.associateByTo(mutableMapOf()) { it.id }
+    val stamps = stamps.toMutableMap()
+    val pending = pending.toMutableSet()
+    var any = false
+    for (task in after) {
+        val was = old.remove(task.id)
+        val touched = fieldNames.filter { was == null || was.field(it) != task.field(it) }
+        if (touched.isEmpty()) continue
+        stamps[task.id] = (if (was == null) emptyMap() else stamps.getValue(task.id)) + touched.associateWith { clock }
+        pending += task.id
+        any = true
+    }
+    if (!any && old.isEmpty()) return this
+    return copy(
+        clock = clock,
+        stamps = stamps - old.keys,
+        extra = extra - old.keys,
+        deleted = deleted + old.keys.associateWith { clock },
+        pending = pending + old.keys,
+    )
+}
+
+// ---- records ------------------------------------------------------------------------
+
+private fun Any?.json(): JsonPrimitive = when (this) {
+    null -> JsonNull
+    is Boolean -> JsonPrimitive(this)
+    is Number -> JsonPrimitive(this)
+    else -> JsonPrimitive(this as String)
+}
+
+private fun SyncState.record(task: Task) = buildJsonObject {
+    put("v", JsonPrimitive(1))
+    put("id", JsonPrimitive(task.id))
+    put("createdAt", JsonPrimitive(task.createdAt))
+    val stamps = stamps.getValue(task.id)
+    put("fields", JsonObject(extra[task.id].orEmpty() + fieldNames.associateWith {
+        JsonArray(listOf(task.field(it).json(), JsonPrimitive(stamps.getValue(it))))
+    }))
+}
+
+private fun SyncState.deletion(id: String) = buildJsonObject {
+    put("v", JsonPrimitive(1))
+    put("id", JsonPrimitive(id))
+    put("deleted", JsonPrimitive(deleted.getValue(id)))
+}
+
+/** The latest stamp in what this device has of a task. */
+private fun SyncState.revision(id: String): String? = deleted[id]
+    ?: stamps[id]?.let { stamps -> (stamps.values + extra[id].orEmpty().values.map { it[1].string()!! }).max() }
+
+/** A record that can be merged. task is null for a deletion. */
+class Record(val id: String, val deleted: String?, val task: Task?, val stamps: Map<String, String>, val extra: Map<String, JsonArray>) {
+    val revision get() = deleted ?: (stamps.values + extra.values.map { it[1].string()!! }).max()
+}
+
+/** null when it can't be merged, such as a title that is not clean. */
+fun readRecord(json: JsonElement?): Record? {
+    if (json !is JsonObject || json["v"].long() != 1L) return null
+    val id = json["id"].string()?.takeIf(taskId::matches) ?: return null
+    if ("deleted" in json) return json["deleted"].string()?.takeIf(::isStamp)?.let { Record(id, it, null, emptyMap(), emptyMap()) }
+    val fields = json["fields"] as? JsonObject ?: return null
+    if (!fields.values.all { it is JsonArray && it.size == 2 && isStamp(it[1].string()) }) return null
+    if (!fields.keys.containsAll(fieldNames)) return null
+    fun value(name: String) = (fields.getValue(name) as JsonArray)[0]
+    val task = readTask(id, json["createdAt"], ::value) ?: return null
+    return Record(
+        id, null, task,
+        fieldNames.associateWith { (fields.getValue(it) as JsonArray)[1].string()!! },
+        (fields - fieldNames.toSet()).mapValues { it.value as JsonArray },
+    )
+}
+
+/** null unless every value is exactly what To Do would store. */
+internal fun readTask(id: String, created: JsonElement?, value: (String) -> JsonElement): Task? {
+    val createdAt = created.long()?.takeIf { it in 0..MAX_TIME } ?: return null
+    val text = value("text").string()?.takeIf { it.isNotEmpty() && cleanTitle(it) == it } ?: return null
+    val description = value("description").string()?.takeIf { cleanDescription(it) == it } ?: return null
+    val due = value("due").let { if (it is JsonNull) null else it.string()?.takeIf(::isDay) ?: return null }
+    val starred = value("starred").boolean() ?: return null
+    val doneAt = value("doneAt").let { if (it is JsonNull) null else it.long()?.takeIf { ms -> ms in 1..MAX_TIME } ?: return null }
+    return Task(id, text, description, due, starred, createdAt, doneAt)
+}
+
+// ---- the hub --------------------------------------------------------------------------
+
+/** The state after the hub said which database it has. */
+fun SyncState.connected(epoch: String) =
+    if (this.epoch == epoch) this else copy(epoch = epoch, cursor = 0, seen = emptyMap(), pending = stamps.keys + deleted.keys)
+
+fun TaskList.outgoing(limit: Int): List<Outgoing> {
+    val sync = sync ?: return emptyList()
+    val byId = tasks.associateBy { it.id }
+    return sync.pending.asSequence().mapNotNull { id ->
+        val record = byId[id]?.let(sync::record) ?: if (id in sync.deleted) sync.deletion(id) else return@mapNotNull null
+        Outgoing(id, sync.seen[id] ?: 0, sync.revision(id)!!, record)
+    }.take(limit).toList()
+}
+
+/** After the hub took records. A task changed again since then stays pending. */
+fun SyncState.sent(acks: List<Ack>) = copy(
+    seen = seen + acks.associate { it.id to it.seq },
+    pending = pending - acks.filter { ack -> revision(ack.id).let { it == null || it == ack.revision } }.mapTo(mutableSetOf()) { it.id },
+    cursor = maxOf(cursor, acks.maxOfOrNull { it.seq } ?: 0),
+)
+
+/** Each field keeps its latest change. A deleted task stays deleted. */
+fun TaskList.merge(changes: List<Change>): TaskList {
+    val old = sync!!
+    val byId = tasks.associateByTo(mutableMapOf()) { it.id }
+    val stamps = old.stamps.toMutableMap()
+    val extra = old.extra.toMutableMap()
+    val deleted = old.deleted.toMutableMap()
+    val seen = old.seen.toMutableMap()
+    val pending = old.pending.toMutableSet()
+    var clock = old.clock
+    var cursor = old.cursor
+    val added = mutableListOf<String>()
+
+    for (change in changes) {
+        cursor = maxOf(cursor, change.seq)
+        val record = readRecord(change.record) ?: continue
+        val id = record.id
+        seen[id] = maxOf(seen[id] ?: 0, change.seq)
+        clock = maxOf(clock, record.revision)
+
+        if (record.task == null) {
+            deleted[id] = maxOf(deleted[id] ?: "", record.deleted!!)
+            byId -= id
+            stamps -= id
+            extra -= id
+            pending -= id
+            continue
+        }
+        if (id in deleted) {
+            pending += id
+            continue
+        }
+        val mine = byId[id]
+        if (mine == null) {
+            byId[id] = record.task
+            added += id
+            stamps[id] = record.stamps
+            if (record.extra.isNotEmpty()) extra[id] = record.extra
+            pending -= id
+            continue
+        }
+
+        // Whether this device has something the hub does not.
+        var newer = false
+        var task: Task = mine
+        val merged = stamps.getValue(id).toMutableMap()
+        for (name in fieldNames) {
+            val theirs = record.stamps.getValue(name)
+            val own = merged.getValue(name)
+            if (theirs > own || (theirs == own && outranks(record.task.field(name), task.field(name)))) {
+                task = task.with(name, record.task)
+                merged[name] = theirs
+            } else if (theirs != own || record.task.field(name) != task.field(name)) {
+                newer = true
+            }
+        }
+        val others = extra[id].orEmpty().toMutableMap()
+        if (!record.extra.keys.containsAll(others.keys)) newer = true
+        for ((name, theirs) in record.extra) {
+            val own = others[name]
+            val (theirStamp, ownStamp) = theirs[1].string()!! to own?.get(1).string()
+            if (own == null || theirStamp > ownStamp!! || (theirStamp == ownStamp && outranks(theirs[0].plain(), own[0].plain()))) {
+                others[name] = theirs
+            } else if (theirStamp != ownStamp || outranks(own[0].plain(), theirs[0].plain())) {
+                newer = true
+            }
+        }
+        if (record.task.createdAt < task.createdAt) task = task.copy(createdAt = record.task.createdAt)
+        else if (record.task.createdAt > task.createdAt) newer = true
+
+        byId[id] = task
+        stamps[id] = merged
+        if (others.isNotEmpty()) extra[id] = others
+        if (newer) pending += id else pending -= id
+    }
+
+    val list = added.asReversed().mapNotNull { byId.remove(it) } + tasks.mapNotNull { byId[it.id] }
+    return TaskList(if (list == tasks) tasks else list, old.copy(clock = clock, cursor = cursor, stamps = stamps, extra = extra, deleted = deleted, seen = seen, pending = pending))
+}

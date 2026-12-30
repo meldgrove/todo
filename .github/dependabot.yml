@@ -25,3 +25,15 @@ updates:
     groups:
       hub:
         patterns: ["*"]
+
+  - package-ecosystem: gradle
+    directory: /android
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: build
+    groups:
+      android:
+        patterns: ["*"]

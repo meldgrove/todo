@@ -13,6 +13,9 @@ have to be online at the same time.
   without dependencies. `sync/bridge.mjs` connects the Omarchy app, which
   cannot open encrypted connections itself.
 - `hub/src/index.js`: the hub.
+- `android/`: `Sync.kt`, `Box.kt`, and `Hub.kt` do the same for the phone.
+  It keeps the connection encrypted with a key in Android's Keystore, not in
+  `sync.json`, and out of backups.
 
 ## Which change wins
 
