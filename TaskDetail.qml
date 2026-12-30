@@ -29,6 +29,11 @@ FocusScope {
   property bool titleEdited: false
   property bool descriptionEdited: false
 
+  // What was stored when the fields last showed or saved it: anything else
+  // comes from elsewhere, such as another device.
+  property string storedTitle: ""
+  property string storedDescription: ""
+
   signal backRequested()
 
   implicitHeight: layout.implicitHeight
@@ -40,6 +45,7 @@ FocusScope {
     taskId = id
     titleField.text = task ? task.text : ""
     descriptionField.text = task ? task.description : ""
+    remember()
     descriptionField.cursorPosition = 0
     descriptionField.forceActiveFocus()
   }
@@ -59,6 +65,12 @@ FocusScope {
     store.edit(taskId, titleEdited ? titleField.text : task.text,
                descriptionEdited ? descriptionField.text : task.description)
     if (store.error === "") forgetTyping()
+    remember()
+  }
+
+  function remember() {
+    storedTitle = task ? task.text : ""
+    storedDescription = task ? task.description : ""
   }
 
   // Leaving the task drops typing the store refused.
@@ -67,13 +79,22 @@ FocusScope {
     descriptionEdited = false
   }
 
-  // Shows what is stored in the fields not being edited and not waiting to
-  // be saved.
+  // Shows what is stored in the fields not waiting to be saved. The field
+  // with the cursor only follows changes from elsewhere: the store trims what
+  // is typed, and that would take away the space before the next word.
   function refresh() {
     if (!task) return
-    if (!titleField.activeFocus && !titleEdited && titleField.text !== task.text) titleField.text = task.text
-    if (!descriptionField.activeFocus && !descriptionEdited && descriptionField.text !== task.description)
-      descriptionField.text = task.description
+    if (!titleEdited && (!titleField.activeFocus || task.text !== storedTitle)) follow(titleField, task.text)
+    if (!descriptionEdited && (!descriptionField.activeFocus || task.description !== storedDescription))
+      follow(descriptionField, task.description)
+    remember()
+  }
+
+  function follow(field, text) {
+    if (field.text === text) return
+    var cursor = field.cursorPosition
+    field.text = text
+    field.cursorPosition = Math.min(cursor, text.length)
   }
 
   function leaveField() {

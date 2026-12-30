@@ -2,8 +2,9 @@
 
 A to-do list for [Omarchy](https://omarchy.org/): a drop-down panel, a quick
 add field, and an app window over one list, with due dates and starred tasks.
-No account and no sync: tasks stay in one file on this computer. Errors are reported to Sentry,
-without task text (see [Error reports](#error-reports)).
+Tasks stay in one file on this computer. [Sync](#sync) with your other devices
+is optional: encrypted, through a small hub of your own. Errors are reported
+to Sentry, without task text (see [Error reports](#error-reports)).
 
 ![Drop-down panel: the Focus list](docs/dropdown.png)
 
@@ -78,6 +79,78 @@ omarchy-shell shell summon meldgrove.todo window   # window
 
 ![Date picker](docs/date-picker.png)
 
+## Sync
+
+Off until you turn it on. Every device then has the whole list and works
+offline; changes reach the others within a second while they are connected,
+and later otherwise. Lists are joined, never replaced, and a copy of the list
+from before stays next to the tasks file.
+
+Devices meet at a hub that you run yourself, in a free Cloudflare account.
+Tasks are encrypted on the devices, so neither the hub nor Cloudflare can read
+them. [docs/sync.md](docs/sync.md) has the details.
+
+### 1. Set up your hub, once
+
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/meldgrove/todo/tree/main/hub)
+
+The button asks for a `SETUP_KEY`: a password of at least 16 characters that
+you make up. Keep it: it adds the first device and can reset the hub.
+It copies the hub into a repository of your GitHub account and deploys it from
+there.
+Afterwards Cloudflare shows the address, like `https://todo-hub.NAME.workers.dev`.
+
+Or from a terminal, with Node.js 22 or newer:
+
+```bash
+git clone https://github.com/meldgrove/todo.git && cd todo/hub
+npm ci
+npx wrangler deploy
+npx wrangler secret put SETUP_KEY
+```
+
+### 2. Add your devices
+
+On Omarchy, sync needs Node.js: `omarchy install dev-env node`.
+
+- **First device:** click the cloud at the top of the window and enter the
+  hub's address and the setup key.
+- **Every other device:** click the cloud on a device that syncs, then **Add
+  a device**. Scan the code or paste the link on the new one. It works once,
+  for 10 minutes. Whoever has it can read your tasks.
+
+The cloud also lists your devices, removes one, and stops syncing. It is
+crossed out while there is no connection.
+
+When two devices change the same task offline, each field (title,
+description, date, star, done) keeps its latest change. A deleted task stays
+deleted.
+
+### The todo command
+
+For a server or scripts, `sync/todo` is the same list without a screen. It
+needs only Node.js 22 or newer:
+
+```bash
+git clone https://github.com/meldgrove/todo.git ~/.local/share/todo
+ln -s ~/.local/share/todo/sync/todo ~/.local/bin/todo
+todo join        # asks for the link another device shows
+todo add "Renew the certificate" --due tomorrow
+todo list
+```
+
+Commands read and change the list on this device. `todo run` keeps it in sync
+until stopped, `todo sync` exchanges changes once, and `todo help` lists the
+rest. To keep it in sync all the time, run it as a service: copy
+`sync/todo.service` to `~/.config/systemd/user/`, then
+
+```bash
+systemctl --user enable --now todo
+loginctl enable-linger    # also while you are not logged in
+```
+
+The list is in `~/.local/state/meldgrove-todo/`; `TODO_DIRECTORY` changes that.
+
 ## Update
 
 To Do looks for a new release 15 seconds after the shell starts and every four
@@ -109,11 +182,16 @@ for quick add) and the current names in the app launcher.
 ## Tasks file
 
 `~/.local/state/omarchy-todo/tasks.json`, in a directory only the owner can
-open. The directory keeps the app's first name. Copy the file to back it up. If the file cannot be read, To Do shows an error
-and saves nothing until the file is fixed or moved away.
+open. The directory keeps the app's first name. Copy the file to back it up.
+If the file cannot be read, To Do shows an error and saves nothing until the
+file is fixed or moved away.
 
 To Do saves the file in format version 2 since descriptions were added.
 Older versions refuse a version 2 file instead of dropping its descriptions.
+Turning sync on changes the file to version 3, and saves the one from before
+as `tasks-before-sync.json`. The connection to the hub is in `sync.json`: it
+holds keys, so do not share it. Restoring an old copy of `tasks.json` on a
+device that syncs does not undo newer changes.
 
 ## Error reports
 
@@ -140,18 +218,23 @@ The tasks file stays.
 
 ## Development
 
-- `tasks.js`: task logic (storage format, sorting, dates). Tests:
-  `node --test`.
+Tests: `node --test test/*.test.mjs`, and in `hub/` after `npm ci`: `npm test`.
+
+- `tasks.js`: task logic (storage format, sorting, dates).
+- `sync.js`, `sync/`, `hub/`: sync, see [docs/sync.md](docs/sync.md). In the
+  app, `SyncClient.qml` keeps the store in sync and `SyncBox.qml` is the box
+  behind the cloud. For a hub on this computer, copy `hub/.dev.vars.example`
+  to `hub/.dev.vars` and run `npm run dev` in `hub/`; its address is
+  `http://localhost:8787`.
 - `Main.qml`: plugin entry: the drop-down, quick add, and the window.
 - `list.js`: the list's keyboard and selection rules: which task a key acts
-  on, and what adding a task does. Tests: `node --test`. Terms:
-  [CONTEXT.md](CONTEXT.md).
+  on, and what adding a task does. Terms: [CONTEXT.md](CONTEXT.md).
 - `TaskView.qml`, `TaskDetail.qml`, `DatePicker.qml`, `Shortcuts.qml`,
   `TaskStore.qml`: the list (in the window, the drop-down, or quick add), an
   opened task, the date picker, the keyboard shortcuts box, loading and
   saving. `TextBox.qml`: the text field for titles and descriptions.
 - `ErrorReports.qml`, `sentry.js`: error reports to Sentry (no SDK exists
-  for QML; `sentry.js` builds the events, tested by `node --test`).
+  for QML; `sentry.js` builds the events, tested by `test/sentry.test.mjs`).
 - `update`, `Updater.qml`, `updates.js`: finding, downloading, and installing
   releases. `updates.js` holds what a check found and which update button
   each state shows. Tests: `test/update.test.mjs` (against real git

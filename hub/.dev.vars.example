@@ -1,0 +1,3 @@
+# At least 16 characters. The hub adds no device while this is empty.
+# For example the output of: openssl rand -hex 24
+SETUP_KEY=""

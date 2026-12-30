@@ -107,6 +107,11 @@ Item {
     reports: reports
   }
 
+  SyncClient {
+    id: syncClient
+    store: store
+  }
+
   Updater { id: updater }
 
   Ui.OverlayWindow {
@@ -193,6 +198,7 @@ Item {
       anchors.margins: Style.spacing.panelPadding
       store: store
       updater: updater
+      syncClient: syncClient
       surface: "window"
       focus: true
       // Esc does not close the window; Super+W does, like any window.

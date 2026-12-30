@@ -1,0 +1,209 @@
+#!/usr/bin/env node
+// To Do without a screen: the same list as a command, for servers and
+// scripts. README.md, "The todo command".
+import { spawnSync } from "node:child_process"
+import { hostname } from "node:os"
+import { createInterface } from "node:readline/promises"
+import { parseArgs } from "node:util"
+import { Device, syncOnce } from "./device.mjs"
+import { Sync, Tasks } from "./engine.mjs"
+import { Files } from "./files.mjs"
+import * as Hub from "./hub.mjs"
+
+const USAGE = `Usage: todo COMMAND
+
+  list [--focus | --done | --all] [--json]
+  add TITLE [--note TEXT] [--due YYYY-MM-DD | today | tomorrow] [--star]
+  edit ID [--title TEXT] [--note TEXT] [--due DATE | none] [--star | --no-star]
+  done ID...    undo ID...    delete ID...
+                          ID: as list shows it, or its first letters
+
+  setup HUB [--reset]     add the first device; asks for the hub's setup key.
+                          --reset: forget what is on the hub and start over
+  join                    add this device; asks for the link another one shows
+  pair                    show a link and a code that add another device
+  devices                 list the devices       remove-device ID
+  sync                    exchange changes once  run   stay in sync until stopped
+  leave                   stop syncing here; the tasks stay
+`
+
+class UsageError extends Error {}
+// Exit code 3, so a service does not start again (todo.service).
+class RemovedError extends Error {
+  constructor() { super("This device was removed from the hub.") }
+}
+
+const files = new Files(process.env.TODO_DIRECTORY || undefined)
+const today = () => Tasks.dateKey(new Date())
+
+function dueDate(text) {
+  const key = text === "today" ? today() : text === "tomorrow" ? Tasks.addDays(today(), 1) : text === "none" ? null : text
+  if (key !== null && !Tasks.isDateKey(key)) throw new UsageError(`Not a date: ${text}`)
+  return key
+}
+
+function find(tasks, prefix) {
+  const matches = tasks.filter((t) => t.id === prefix)
+  if (matches.length === 0) matches.push(...tasks.filter((t) => t.id.startsWith(prefix)))
+  if (matches.length === 1) return matches[0]
+  throw new Error(matches.length === 0 ? `No task ${prefix}.` : `More than one task starts with ${prefix}.`)
+}
+
+// Secrets are asked for or read from a pipe: as arguments, other programs
+// could read them.
+async function ask(question) {
+  const lines = createInterface({ input: process.stdin, output: process.stdin.isTTY ? process.stderr : undefined, terminal: process.stdin.isTTY })
+  try {
+    if (process.stdin.isTTY) return await lines.question(question)
+    for await (const line of lines) return line
+    return ""
+  } finally {
+    lines.close()
+  }
+}
+
+function connected() {
+  const config = files.config()
+  if (!config) throw new Error("This device does not sync yet. See todo setup and todo join.")
+  return config
+}
+
+// Sends a change right away. Offline, it goes out with the next sync.
+async function send() {
+  if (files.config() && !(await syncOnce(files, 5_000).catch(() => false))) console.error("Saved here. Not on the hub yet.")
+}
+
+async function start(config) {
+  files.setConfig(config)
+  await files.update(({ tasks, sync }) => ({ tasks, sync: sync ? { ...sync, device: config.device } : Sync.start(tasks, config.device) }))
+  if (!(await syncOnce(files))) throw new Error("This device was added, but the first sync did not finish. Try: todo sync")
+  console.log(`Synced. ${Tasks.countOpen(files.read().tasks)} open tasks.`)
+}
+
+function printTasks(sections) {
+  for (const section of sections) {
+    console.log(`${section.title}`)
+    for (const t of section.tasks) {
+      console.log(`  ${t.id}  ${t.doneAt === null ? " " : "x"} ${t.text}${t.starred ? " *" : ""}${t.due ? `  (${Tasks.dueInfo(t.due, today()).label})` : ""}`)
+    }
+  }
+}
+
+const commands = {
+  list(args) {
+    const { values } = parseArgs({ args, options: { focus: { type: "boolean" }, done: { type: "boolean" }, all: { type: "boolean" }, json: { type: "boolean" } } })
+    const { tasks } = files.read()
+    const sections = values.focus ? Tasks.focusSections(tasks, today()) : values.done ? Tasks.doneSections(tasks, today())
+      : [...Tasks.openSections(tasks, today()), ...(values.all ? Tasks.doneSections(tasks, today()) : [])]
+    if (values.json) console.log(JSON.stringify(sections.flatMap((s) => s.tasks), null, 2))
+    else printTasks(sections)
+  },
+
+  async add(args) {
+    const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { note: { type: "string" }, due: { type: "string" }, star: { type: "boolean" } } })
+    const title = positionals.join(" ")
+    if (!Tasks.cleanText(title)) throw new UsageError("A task needs a title.")
+    const due = values.due ? dueDate(values.due) : null
+    const { tasks } = await files.edit((list) => Tasks.addTask(list, title, values.note || "", due, values.star === true, Date.now(), Math.random()))
+    console.log(tasks[0].id)
+    await send()
+  },
+
+  async edit(args) {
+    const { values, positionals: [id] } = parseArgs({ args, allowPositionals: true, allowNegative: true, options: { title: { type: "string" }, note: { type: "string" }, due: { type: "string" }, star: { type: "boolean" } } })
+    if (!id) throw new UsageError("Which task?")
+    const due = values.due === undefined ? undefined : dueDate(values.due)
+    await files.edit((list) => {
+      const task = find(list, id)
+      let next = Tasks.editTask(list, task.id, values.title ?? task.text, values.note ?? task.description)
+      if (due !== undefined) next = Tasks.setDue(next, task.id, due)
+      if (values.star !== undefined && values.star !== task.starred) next = Tasks.toggleStar(next, task.id)
+      return next
+    })
+    await send()
+  },
+
+  done: (ids) => each(ids, (list, id) => Tasks.setDone(list, id, true, Date.now())),
+  undo: (ids) => each(ids, (list, id) => Tasks.setDone(list, id, false, Date.now())),
+  delete: (ids) => each(ids, (list, id) => Tasks.removeTask(list, id)),
+
+  async setup(args) {
+    const { values, positionals: [hub] } = parseArgs({ args, allowPositionals: true, options: { reset: { type: "boolean" } } })
+    if (!hub) throw new UsageError("Which hub?")
+    if (files.config()) throw new Error("This device already syncs. See todo leave.")
+    await start(await Hub.join({ hub, setupKey: await ask("Setup key: "), reset: values.reset, name: hostname() }))
+  },
+
+  async join() {
+    if (files.config()) throw new Error("This device already syncs. See todo leave.")
+    await start(await Hub.join({ link: await ask("Link: "), name: hostname() }))
+  },
+
+  async pair() {
+    const { link } = await Hub.pair(connected())
+    if (process.stdout.isTTY) spawnSync("qrencode", ["-t", "ANSIUTF8", "-o", "-"], { input: link, stdio: ["pipe", "inherit", "ignore"] })
+    console.log(link)
+    console.error("Works once, for 10 minutes. Whoever has it can read your tasks.")
+  },
+
+  async devices() {
+    for (const d of await Hub.devices(connected())) {
+      console.log(`${d.id}  ${d.name}${d.current ? " (this device)" : ""}  last connected ${new Date(d.seen).toLocaleString()}`)
+    }
+  },
+
+  async "remove-device"([id]) {
+    if (!id) throw new UsageError("Which device?")
+    await Hub.removeDevice(connected(), id)
+  },
+
+  async sync() {
+    connected()
+    if (!(await syncOnce(files))) throw new Error("Can't reach the hub.")
+  },
+
+  async run() {
+    connected()
+    await new Promise((resolve, reject) => {
+      const device = new Device(files, {
+        onState: (name) => {
+          console.log(name)
+          if (name === "refused") device.stop().then(() => reject(new RemovedError()))
+        },
+        onError: (error) => device.stop().then(() => reject(error))
+      })
+      device.start()
+      for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => device.stop().then(resolve))
+    })
+  },
+
+  async leave() {
+    const config = connected()
+    if (!(await Hub.leave(config))) console.error("Can't reach the hub: it still lists this device. Remove it there with another device.")
+    files.setConfig(null)
+    console.log("This device no longer syncs. Its tasks stay.")
+  }
+}
+
+async function each(ids, change) {
+  if (ids.length === 0) throw new UsageError("Which task?")
+  await files.edit((list) => ids.reduce((tasks, id) => change(tasks, find(tasks, id).id), list))
+  await send()
+}
+
+const [name, ...args] = process.argv.slice(2)
+if (["help", "--help", "-h"].includes(name)) {
+  console.log(USAGE)
+  process.exit(0)
+}
+if (!name || !Object.hasOwn(commands, name)) {
+  console.error(USAGE)
+  process.exit(2)
+}
+try {
+  await commands[name](args)
+} catch (error) {
+  console.error(`todo: ${error.message}`)
+  if (error instanceof RemovedError) process.exit(3)
+  process.exit(error instanceof UsageError || error.code?.startsWith?.("ERR_PARSE_ARGS") ? 2 : 1)
+}

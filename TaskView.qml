@@ -17,6 +17,8 @@ FocusScope {
 
   property var store: null
   property var updater: null
+  // SyncClient; null hides the sync button.
+  property var syncClient: null
   // "window", "dropdown", or "add" (quick add).
   property string surface: "window"
   readonly property bool inWindow: surface === "window"
@@ -41,6 +43,12 @@ FocusScope {
   // A task opened from the list replaces the list until Back or Esc.
   readonly property bool taskOpen: detail.task !== null
 
+  readonly property string syncStatus: syncClient ? syncClient.status : "off"
+  readonly property string syncTip: syncStatus === "off" ? "Sync with other devices"
+    : syncStatus === "refused" ? "Sync stopped: this device was removed from the hub"
+    : syncStatus !== "online" ? "Offline. Changes are sent later."
+    : syncClient.waiting > 0 ? "Sending changes" : "Synced"
+
   // The update button (Updater.qml); null hides it.
   readonly property var updateButton: updater ? updater.buttonFor(inWindow) : null
 
@@ -57,6 +65,7 @@ FocusScope {
 
   // Back to the list, ready to type a new task.
   function focusInput() {
+    syncBox.close()
     send({ type: "back" })
   }
 
@@ -158,6 +167,7 @@ FocusScope {
   }
 
   Keys.onPressed: function(event) {
+    if (syncBox.visible) return
     if (view.key(event, newDescription.activeFocus ? "description" : "other")) event.accepted = true
   }
 
@@ -226,6 +236,16 @@ FocusScope {
         foreground: view.foreground
         fontFamily: view.fontFamily
         onClicked: view.store.clearDone()
+      }
+      Ui.Button {
+        visible: view.syncClient !== null
+        // A cloud, crossed out while there is no connection.
+        iconText: view.syncStatus === "off" || view.syncStatus === "online" ? "\uf0c2" : "\udb80\udd64"
+        foreground: view.syncStatus === "refused" ? view.urgent
+          : view.syncStatus === "online" ? view.accent : view.foreground
+        fontFamily: view.fontFamily
+        tooltipText: view.syncTip
+        onClicked: syncBox.open()
       }
       Ui.Button {
         iconText: ""
@@ -624,6 +644,20 @@ FocusScope {
     foreground: view.foreground
     background: view.background
     accent: view.accent
+    border: view.border
+    fontFamily: view.fontFamily
+    onCloseRequested: view.focusInput()
+  }
+
+  SyncBox {
+    id: syncBox
+    anchors.fill: parent
+    z: 1
+    client: view.syncClient
+    foreground: view.foreground
+    background: view.background
+    accent: view.accent
+    urgent: view.urgent
     border: view.border
     fontFamily: view.fontFamily
     onCloseRequested: view.focusInput()

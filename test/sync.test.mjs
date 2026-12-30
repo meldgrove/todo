@@ -1,0 +1,260 @@
+// Unit tests for sync.js. Run: node --test test/*.test.mjs
+import { test } from "node:test"
+import assert from "node:assert/strict"
+import { Sync as S, Tasks as T } from "../sync/engine.mjs"
+
+const plain = (value) => JSON.parse(JSON.stringify(value))
+const NOW = 1_800_000_000_000
+
+// A device with its own list, clock, and hub connection.
+class Device {
+  constructor(name, tasks = []) {
+    this.tasks = tasks
+    this.sync = S.start(tasks, name)
+    this.offset = 0
+  }
+  edit(change, now) {
+    const next = change(this.tasks)
+    this.sync = S.changed(this.tasks, next, this.sync, now + this.offset)
+    this.tasks = next
+  }
+  merge(changes) {
+    const result = S.merge(this.tasks, this.sync, changes)
+    this.tasks = result.tasks
+    this.sync = result.sync
+    return result
+  }
+  task(id) { return T.findTask(this.tasks, id) }
+}
+
+// What hub/src/index.js does with records, without network and encryption.
+class Hub {
+  constructor(epoch = "hub") {
+    this.epoch = epoch
+    this.seq = 0
+    this.records = new Map()
+  }
+  sync(device, { limit = 1000, loseAnswer = false } = {}) {
+    device.sync = S.connected(device.sync, this.epoch)
+    device.merge([...this.records.values()].filter((r) => r.seq > device.sync.cursor).sort((a, b) => a.seq - b.seq).map(plain))
+    for (let i = 0; i < 20; i++) {
+      const out = plain(S.outgoing(device.tasks, device.sync, limit))
+      if (out.length === 0) return
+      const acks = []
+      const conflicts = []
+      for (const { id, base, revision, record } of out) {
+        const have = this.records.get(id)
+        if (have && have.seq !== base) conflicts.push(plain(have))
+        else {
+          this.records.set(id, { seq: ++this.seq, record })
+          acks.push({ id, seq: this.seq, revision })
+        }
+      }
+      if (loseAnswer) return
+      device.merge(conflicts)
+      device.sync = S.sent(device.tasks, device.sync, acks)
+    }
+    assert.fail("never done sending")
+  }
+}
+
+const add = (text, id) => (tasks) => T.addTask(tasks, text, "", null, false, NOW, 0.5).map((t, i) => i === 0 ? { ...t, id } : t)
+const content = (device) => plain(device.tasks).sort((a, b) => a.id < b.id ? -1 : 1)
+
+test("a stamp is later than every one seen, also with a slow clock", () => {
+  const first = S.nextStamp("", NOW, "aaaaaaaa")
+  const second = S.nextStamp(first, NOW - 5000, "bbbbbbbb")
+  assert.equal(first, `${NOW}-0000-aaaaaaaa`)
+  assert.equal(second, `${NOW}-0001-bbbbbbbb`)
+  assert.equal(S.nextStamp(`${NOW}-ffff-aaaaaaaa`, NOW, "bbbbbbbb"), `${NOW + 1}-0000-bbbbbbbb`)
+})
+
+test("edits of different fields made offline both survive", () => {
+  const hub = new Hub()
+  const [a, b] = [new Device("aaaaaaaa"), new Device("bbbbbbbb")]
+  a.edit(add("Call the dentist", "t1"), NOW)
+  hub.sync(a); hub.sync(b)
+  a.edit((t) => T.editTask(t, "t1", "Call the dentist back", ""), NOW + 1000)
+  b.edit((t) => T.setDue(t, "t1", "2027-01-04"), NOW + 2000)
+  hub.sync(b); hub.sync(a); hub.sync(b)
+  assert.deepEqual(content(a), content(b))
+  assert.equal(a.task("t1").text, "Call the dentist back")
+  assert.equal(a.task("t1").due, "2027-01-04")
+})
+
+test("the later edit of one field wins, whoever syncs first", () => {
+  for (const order of [["a", "b"], ["b", "a"]]) {
+    const hub = new Hub()
+    const d = { a: new Device("aaaaaaaa"), b: new Device("bbbbbbbb") }
+    d.a.edit(add("Task", "t1"), NOW)
+    hub.sync(d.a); hub.sync(d.b)
+    d.a.edit((t) => T.editTask(t, "t1", "Earlier", ""), NOW + 1000)
+    d.b.edit((t) => T.editTask(t, "t1", "Later", ""), NOW + 2000)
+    for (const name of [...order, ...order]) hub.sync(d[name])
+    assert.equal(d.a.task("t1").text, "Later")
+    assert.equal(d.b.task("t1").text, "Later")
+  }
+})
+
+test("a device whose clock is an hour slow can still change what it has seen", () => {
+  const hub = new Hub()
+  const [a, b] = [new Device("aaaaaaaa"), new Device("bbbbbbbb")]
+  b.offset = -3_600_000
+  a.edit(add("Task", "t1"), NOW)
+  hub.sync(a); hub.sync(b)
+  b.edit((t) => T.setDone(t, "t1", true, NOW), NOW + 1000)
+  hub.sync(b); hub.sync(a)
+  assert.equal(a.task("t1").doneAt, NOW)
+})
+
+test("a deleted task stays deleted, also when it was edited later elsewhere", () => {
+  const hub = new Hub()
+  const [a, b] = [new Device("aaaaaaaa"), new Device("bbbbbbbb")]
+  a.edit(add("Task", "t1"), NOW)
+  hub.sync(a); hub.sync(b)
+  a.edit((t) => T.removeTask(t, "t1"), NOW + 1000)
+  b.edit((t) => T.editTask(t, "t1", "Still here", ""), NOW + 9000)
+  hub.sync(a); hub.sync(b); hub.sync(a)
+  assert.deepEqual([a.tasks.length, b.tasks.length], [0, 0])
+  assert.equal(S.pendingCount(b.sync), 0)
+  const c = new Device("cccccccc")
+  hub.sync(c)
+  assert.equal(c.tasks.length, 0)
+})
+
+test("turning on sync joins two lists and keeps every task", () => {
+  const task = (id, text) => ({ id, text, description: "", due: null, starred: false, createdAt: NOW, doneAt: null })
+  const hub = new Hub()
+  const a = new Device("aaaaaaaa", [task("t1", "On the laptop")])
+  const b = new Device("bbbbbbbb", [task("t2", "On the phone")])
+  hub.sync(a); hub.sync(b); hub.sync(a)
+  assert.deepEqual(content(a).map((t) => t.text), ["On the laptop", "On the phone"])
+  assert.deepEqual(content(a), content(b))
+})
+
+test("a task changed while its record was on the way is sent again", () => {
+  const a = new Device("aaaaaaaa")
+  a.edit(add("Task", "t1"), NOW)
+  const [sent] = S.outgoing(a.tasks, a.sync, 10)
+  a.edit((t) => T.toggleStar(t, "t1"), NOW + 1)
+  a.sync = S.sent(a.tasks, a.sync, [{ id: "t1", seq: 1, revision: sent.revision }])
+  assert.equal(S.pendingCount(a.sync), 1)
+  assert.equal(S.outgoing(a.tasks, a.sync, 10)[0].base, 1)
+})
+
+test("a new hub gets everything again, deletions too", () => {
+  const a = new Device("aaaaaaaa")
+  a.edit(add("Stays", "t1"), NOW)
+  a.edit(add("Goes", "t2"), NOW)
+  a.edit((t) => T.removeTask(t, "t2"), NOW + 1)
+  new Hub("one").sync(a)
+  const second = new Hub("two")
+  second.sync(a)
+  assert.equal(second.records.size, 2)
+  assert.equal(a.sync.epoch, "two")
+})
+
+test("fields of a newer version are kept and passed on", () => {
+  const hub = new Hub()
+  const [a, b] = [new Device("aaaaaaaa"), new Device("bbbbbbbb")]
+  a.edit(add("Task", "t1"), NOW)
+  hub.sync(a)
+  hub.records.get("t1").record.fields.repeat = ["weekly", `${NOW + 1}-0000-zzzzzzzz`]
+  hub.sync(b)
+  b.edit((t) => T.editTask(t, "t1", "Changed", ""), NOW + 1000)
+  hub.sync(b)
+  assert.equal(hub.records.get("t1").record.fields.repeat[0], "weekly")
+  assert.equal(b.task("t1").repeat, undefined)
+  assert.ok(S.readState(plain(b.sync), b.tasks))
+})
+
+test("records a tasks file could not hold are left out", () => {
+  const a = new Device("aaaaaaaa")
+  const good = S.record({ ...T.addTask([], "Task", "", null, false, NOW, 0.5)[0], id: "t1" }, { stamps: { t1: S.firstStamps({ createdAt: NOW, doneAt: null }) }, extra: {} })
+  const bad = [null, {}, { ...good, v: 2 }, { ...good, id: "../x" }, { ...good, deleted: "now" },
+    { ...good, fields: { ...good.fields, text: ["", good.fields.text[1]] } },
+    { ...good, fields: { ...good.fields, text: ["two\nlines", good.fields.text[1]] } },
+    { ...good, fields: { ...good.fields, due: ["2027-02-30", good.fields.due[1]] } },
+    { ...good, fields: { ...good.fields, due: ["2027-02-28", "9"] } },
+    { ...good, fields: { text: good.fields.text } }]
+  const result = a.merge(bad.map((record, i) => ({ seq: i + 1, record: plain(record) })))
+  assert.equal(result.skipped, bad.length)
+  assert.equal(result.tasks.length, 0)
+  assert.equal(result.sync.cursor, bad.length)
+  assert.equal(a.merge([{ seq: 20, record: plain(good) }]).skipped, 0)
+})
+
+test("the state reads back from the tasks file, version 2 without it", () => {
+  const a = new Device("aaaaaaaa")
+  a.edit(add("Task", "t1"), NOW)
+  const file = T.parseStore(T.serialize(a.tasks, a.sync))
+  assert.equal(file.ok, true)
+  assert.deepEqual(plain(S.readState(file.sync, file.tasks)), plain(a.sync))
+  assert.equal(JSON.parse(T.serialize(a.tasks, a.sync)).version, 3)
+  assert.equal(JSON.parse(T.serialize(a.tasks, null)).version, 2)
+  assert.equal(S.readState({ ...plain(a.sync), device: "no" }, a.tasks), null)
+  assert.equal(S.readState({ ...plain(a.sync), stamps: { t1: {} } }, a.tasks), null)
+  assert.equal(T.parseStore('{"version":3,"tasks":[]}').ok, false)
+})
+
+test("a tasks file edited by hand counts as a change; a restored backup undoes nothing", () => {
+  const a = new Device("aaaaaaaa")
+  a.edit(add("Task", "t1"), NOW)
+  const backup = plain({ tasks: a.tasks, sync: a.sync })
+  a.edit((t) => T.editTask(t, "t1", "Newer", ""), NOW + 1000)
+  a.edit(add("Second", "t2"), NOW + 2000)
+  const restored = S.adopt(a.tasks, a.sync, backup, NOW + 3000)
+  assert.deepEqual(plain(restored.tasks), plain(a.tasks))
+
+  const byHand = plain({ tasks: a.tasks, sync: a.sync })
+  byHand.tasks.find((t) => t.id === "t1").text = "By hand"
+  const adopted = S.adopt(a.tasks, a.sync, byHand, NOW + 4000)
+  assert.equal(T.findTask(adopted.tasks, "t1").text, "By hand")
+  assert.ok(adopted.sync.stamps.t1.text > a.sync.stamps.t1.text)
+  assert.equal(adopted.sync.pending.t1, true)
+})
+
+// A small generator with a seed, so a failure can be repeated.
+function random(seed) {
+  return () => {
+    seed = (seed + 0x6d2b79f5) | 0
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed)
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
+
+test("devices that edit and sync at random always end up equal", () => {
+  for (let seed = 1; seed <= 400; seed++) {
+    const r = random(seed)
+    const pick = (list) => list[Math.floor(r() * list.length)]
+    let hub = new Hub("one")
+    const shared = Array.from({ length: 3 }, (_, i) => ({ id: `s${i}`, text: `Shared ${i}`, description: "", due: null, starred: false, createdAt: NOW + i, doneAt: null }))
+    // Two start from copies of one file, one of them edited before sync.
+    const devices = [new Device("aaaaaaaa", shared), new Device("bbbbbbbb", shared.map((t, i) => i ? t : { ...t, text: "Edited copy" })), new Device("cccccccc"), new Device("dddddddd")]
+    devices.forEach((d) => { d.offset = Math.floor((r() - 0.5) * 100_000) })
+    let now = NOW
+    for (let step = 0; step < 60; step++) {
+      now += Math.floor(r() * 3) * 500
+      const d = pick(devices)
+      const id = d.tasks.length ? pick(d.tasks).id : ""
+      const action = r()
+      if (action < 0.3) hub.sync(d, { limit: 1 + Math.floor(r() * 3), loseAnswer: r() < 0.2 })
+      else if (action < 0.45 || !id) d.edit(add(`New ${step}`, `n${step}`), now)
+      else if (action < 0.6) d.edit((t) => T.editTask(t, id, `Title ${step}`, d.task(id).description), now)
+      else if (action < 0.7) d.edit((t) => T.editTask(t, id, d.task(id).text, `Text ${step}`), now)
+      else if (action < 0.78) d.edit((t) => T.setDone(t, id, d.task(id).doneAt === null, now), now)
+      else if (action < 0.86) d.edit((t) => T.toggleStar(t, id), now)
+      else if (action < 0.93) d.edit((t) => T.setDue(t, id, pick(["2027-01-01", "2027-02-02", null])), now)
+      else if (action < 0.98) d.edit((t) => T.removeTask(t, id), now)
+      else hub = new Hub(`new ${step}`)
+    }
+    for (let round = 0; round < 3; round++) devices.forEach((d) => hub.sync(d))
+    for (const d of devices) {
+      assert.deepEqual(content(d), content(devices[0]), `seed ${seed}`)
+      assert.equal(S.pendingCount(d.sync), 0, `seed ${seed}`)
+      const file = T.parseStore(T.serialize(d.tasks, d.sync))
+      assert.ok(file.ok && S.readState(file.sync, file.tasks), `seed ${seed}`)
+    }
+  }
+})

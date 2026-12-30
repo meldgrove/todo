@@ -1,0 +1,13 @@
+[Unit]
+Description=Keep the To Do list in sync
+
+[Service]
+ExecStart=%h/.local/bin/todo run
+Restart=on-failure
+RestartSec=30
+# 3: this device was removed from the hub.
+RestartPreventExitStatus=3
+UMask=0077
+
+[Install]
+WantedBy=default.target

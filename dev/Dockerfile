@@ -7,7 +7,7 @@ ARG OMARCHY_REF=v4.5.0
 
 RUN pacman -Syu --noconfirm --needed \
       hyprland quickshell mutter dbus grim wtype jq git gum mesa libnotify libcap socat inotify-tools \
-      python-pywayland wlr-protocols \
+      python-pywayland wlr-protocols nodejs qrencode \
       qt6-base qt6-declarative qt6-svg qt6-wayland qt6-imageformats qt6-multimedia qt6-5compat \
       ttf-jetbrains-mono-nerd noto-fonts procps-ng which \
       meson ninja gcc pkgconf wayland wayland-protocols libxkbcommon \
