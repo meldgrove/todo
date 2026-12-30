@@ -26,6 +26,11 @@ Item {
   property string error: ""
   property string today: Tasks.dateKey(new Date())
   property string lastText: ""
+  // The file is being read. / What was read is not in tasks yet.
+  property bool reading: false
+  property bool arrived: false
+  // Why the last read failed (FileViewError), or 0.
+  property int readError: 0
 
   // The tasks or the state of sync changed here: SyncClient may have
   // something to send.
@@ -38,9 +43,52 @@ Item {
   readonly property int openCount: Tasks.countOpen(tasks)
   readonly property int doneCount: Tasks.countDone(tasks)
 
-  function apply(text) {
+  function read() {
+    reading = true
+    file.reload()
+  }
+
+  function readEnded(error) {
+    reading = false
+    arrived = true
+    readError = error
+    // Not at once: FileView loses track of a save made in its load signal.
+    Qt.callLater(function() { if (!settle.running && !store.reading) store.take() })
+  }
+
+  // Takes over what was read last, once.
+  function take() {
+    if (!arrived) return
+    arrived = false
+    guard("load", function() {
+      if (readError === 0) {
+        apply(file.text(), true)
+      } else if (readError === FileViewError.FileNotFound) {
+        apply("", false)
+      } else {
+        ready = true
+        fail("read-failed", "Can't read " + filePath + ".", "FileViewError " + readError)
+      }
+    })
+  }
+
+  // Before a change here: reads what changed in the file and is not in tasks
+  // yet, so saving does not write over it.
+  function catchUp() {
+    if (settle.running || reading) file.waitForJob()
+    if (settle.running) {
+      settle.stop()
+      read()
+      file.waitForJob()
+    }
+    take()
+  }
+
+  function apply(text, exists) {
     if (ready && error === "" && text === lastText) return
     var result = Tasks.parseStore(text)
+    // Another program emptied the file and may still be about to write it.
+    if (exists && tasks.length > 0 && text.trim() === "") result = { ok: false, error: "empty" }
     ready = true
     if (!result.ok) {
       // Never overwrite a file this version cannot read.
@@ -73,8 +121,16 @@ Item {
     if (reports) reports.captureMessage(kind, message, detail || "")
   }
 
-  // Runs an action; an exception in it is reported, then thrown on.
+  // Runs an action on the tasks as the file has them.
   function run(action, fn) {
+    return guard(action, function() {
+      catchUp()
+      return fn()
+    })
+  }
+
+  // An exception in fn is reported, then thrown on.
+  function guard(action, fn) {
     try {
       return fn()
     } catch (e) {
@@ -148,28 +204,43 @@ Item {
     running: true
     onExited: function(exitCode) {
       if (exitCode !== 0) store.fail("create-directory", "Can't create " + store.directory + ".", "exit " + exitCode)
+      changes.path = store.filePath
+      store.reading = true
       file.path = store.filePath
     }
   }
 
   FileView {
     id: file
-    watchChanges: true
     atomicWrites: true
     printErrors: false
-    onLoaded: store.run("load", function() { store.apply(file.text()) })
-    onLoadFailed: function(error) {
-      if (error === FileViewError.FileNotFound) {
-        store.apply("")
-      } else {
-        store.ready = true
-        store.fail("read-failed", "Can't read " + store.filePath + ".", "FileViewError " + error)
-      }
-    }
+    onLoaded: store.readEnded(0)
+    onLoadFailed: function(error) { store.readEnded(error) }
+    // A save ends a read under way without a signal.
+    onSaved: store.reading = false
     onSaveFailed: function(error) {
+      store.reading = false
       store.fail("save-failed", "Can't save " + store.filePath + ". Recent changes are not saved.", "FileViewError " + error)
     }
-    onFileChanged: reload()
+  }
+
+  // Only watches. FileView starts a new watcher with every reload and misses
+  // what changes meanwhile, so the one that reads can't watch too.
+  FileView {
+    id: changes
+    preload: false
+    watchChanges: true
+    printErrors: false
+    onFileChanged: settle.restart()
+  }
+
+  // Another program may write the file in several steps: read it when they
+  // are over. FileView ignores a reload while it reads.
+  Timer {
+    id: settle
+    interval: 100
+    onTriggered: if (store.reading) restart()
+      else store.read()
   }
 
   Timer {

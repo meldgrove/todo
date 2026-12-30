@@ -320,6 +320,11 @@ open. The directory keeps the app's first name. Copy the file to back it up.
 If the file cannot be read, To Do shows an error and saves nothing until the
 file is fixed or moved away.
 
+Other programs may change the file while To Do runs; it shows the new content
+a moment later. When a program empties a file that had tasks, To Do keeps
+showing them, with an error, until the file has content again or is moved
+away.
+
 To Do saves the file in format version 4 since start dates were added. It
 reads all older versions; older versions of To Do refuse a version 4 file
 instead of dropping its start dates. Turning sync on saves the file from
