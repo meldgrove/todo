@@ -122,6 +122,7 @@ FocusScope {
     if (mods & Qt.ControlModifier) {
       if (key === Qt.Key_D) return "Ctrl+D"
       if (key === Qt.Key_F) return "Ctrl+F"
+      if (key === Qt.Key_Return || key === Qt.Key_Enter) return "Ctrl+Enter"
       if (key === Qt.Key_Question || (key === Qt.Key_Slash && (mods & Qt.ShiftModifier))) return "Ctrl+?"
       return ""
     }
