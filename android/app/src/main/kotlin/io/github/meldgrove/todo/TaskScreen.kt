@@ -45,6 +45,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
@@ -65,7 +66,7 @@ import kotlinx.coroutines.delay
  * change from another device unless there is typing it would replace.
  */
 @Stable
-private class Draft(stored: String, private val clean: (String) -> String, private val save: (String) -> Unit) {
+class Draft(stored: String, private val clean: (String) -> String, private val needsText: Boolean, private val save: (String) -> Unit) {
     var text by mutableStateOf(stored)
         private set
     private var edited = false
@@ -82,8 +83,7 @@ private class Draft(stored: String, private val clean: (String) -> String, priva
         if (!edited) return
         edited = false
         val cleaned = clean(text)
-        // An empty title is not saved.
-        if (cleaned.isEmpty() && clean === titleCleaner) return
+        if (cleaned.isEmpty() && needsText) return
         known = cleaned
         save(text)
     }
@@ -96,15 +96,14 @@ private class Draft(stored: String, private val clean: (String) -> String, priva
     /** The field was left: shows what is stored, without spaces at the ends. */
     fun leave(stored: String) {
         flush()
-        text = clean(text).ifEmpty { if (clean === titleCleaner) stored else "" }
+        text = clean(text).ifEmpty { if (needsText) stored else "" }
     }
 }
 
-private val titleCleaner: (String) -> String = ::cleanTitle
-
+/** needsText: emptied, it is not saved. */
 @Composable
-private fun rememberDraft(id: String, stored: String, clean: (String) -> String, save: (String) -> Unit): Draft {
-    val draft = remember(id) { Draft(stored, clean, save) }
+fun rememberDraft(id: String, stored: String, clean: (String) -> String, needsText: Boolean = false, save: (String) -> Unit): Draft {
+    val draft = remember(id) { Draft(stored, clean, needsText, save) }
     LaunchedEffect(stored) { draft.follow(stored) }
     LaunchedEffect(draft.text) {
         delay(500.milliseconds)
@@ -119,8 +118,9 @@ private fun rememberDraft(id: String, stored: String, clean: (String) -> String,
 @Composable
 fun TaskScreen(app: TodoApp, task: Task, today: LocalDate, onBack: () -> Unit) {
     val id = task.id
-    val title = rememberDraft(id, task.text, titleCleaner) { text -> app.edit { it.edit(id, title = text) } }
+    val title = rememberDraft(id, task.text, ::cleanTitle, needsText = true) { text -> app.edit { it.edit(id, title = text) } }
     val description = rememberDraft(id, task.description, ::cleanDescription) { text -> app.edit { it.edit(id, description = text) } }
+    val focus = LocalFocusManager.current
     var deleting by rememberSaveable { mutableStateOf(false) }
 
     Scaffold(topBar = {
@@ -141,13 +141,18 @@ fun TaskScreen(app: TodoApp, task: Task, today: LocalDate, onBack: () -> Unit) {
             )
             FlowRow(Modifier.padding(horizontal = 8.dp), Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
                 Row(Modifier.padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(!task.open, { done -> app.setDone(id, done) })
+                    Checkbox(!task.open, { done ->
+                        // Saves what is typed: a repeating task hands it on.
+                        focus.clearFocus()
+                        app.setDone(id, done)
+                    })
                     Text(stringResource(R.string.done))
                 }
                 StartButton(if (task.someday) SOMEDAY else task.startDate?.toString(), today, enabled = task.open) { day -> app.edit { it.setStart(id, day) } }
                 DueButton(task.dueDate, today, enabled = task.open) { day -> app.edit { it.setDue(id, day) } }
                 RepeatButton(task.repeat, enabled = task.open) { repeat -> app.edit { it.setRepeat(id, repeat) } }
             }
+            Checklist(app, task)
             TextField(
                 description.text, description::type, Modifier.fillMaxWidth().onFocusChanged { if (!it.isFocused) description.leave(task.description) },
                 colors = plainField(), placeholder = { Text(stringResource(R.string.description)) },

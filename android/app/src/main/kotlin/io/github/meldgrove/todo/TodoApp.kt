@@ -36,6 +36,9 @@ class TodoApp : Application() {
         scope.launch { if (store.edit(change)) sync.changed() }
     }
 
+    /** Adds each line as an item. */
+    fun addItems(id: String, text: String) = edit { it.addItems(id, text, System.currentTimeMillis(), Math.random(), store.list.value.removedItems(id)) }
+
     /** Finishes a task or opens it again. */
     fun setDone(id: String, done: Boolean) = edit { it.setDone(id, done, System.currentTimeMillis(), store.list.value.sync?.deleted?.keys.orEmpty()) }
 

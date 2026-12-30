@@ -29,6 +29,14 @@ private val firstFields = listOf("text", "description", "due", "starred", "doneA
 private val addedFields = mapOf<String, Any?>("start" to null, "repeat" to null)
 val fieldNames = firstFields + addedFields.keys
 
+/** Each checklist item is a field of its own, "item-" and its id. null: removed. */
+private const val ITEM = "item-"
+private fun isItem(name: String) = name.startsWith(ITEM) && itemId.matches(name.substring(ITEM.length))
+
+/** The fields in these, with their items. */
+private fun fieldsIn(vararg names: Set<String>) = fieldNames + names.flatMapTo(linkedSetOf()) { it.filter(::isItem) }
+private val Task.itemFields get() = checklist.keys.mapTo(linkedSetOf()) { ITEM + it }
+
 private fun Task.field(name: String): Any? = when (name) {
     "text" -> text
     "description" -> description
@@ -36,7 +44,8 @@ private fun Task.field(name: String): Any? = when (name) {
     "due" -> due
     "repeat" -> repeat
     "starred" -> starred
-    else -> doneAt
+    "doneAt" -> doneAt
+    else -> checklist[name.substring(ITEM.length)]
 }
 
 private fun Task.with(name: String, from: Task) = when (name) {
@@ -46,7 +55,8 @@ private fun Task.with(name: String, from: Task) = when (name) {
     "due" -> copy(due = from.due)
     "repeat" -> copy(repeat = from.repeat)
     "starred" -> copy(starred = from.starred)
-    else -> copy(doneAt = from.doneAt)
+    "doneAt" -> copy(doneAt = from.doneAt)
+    else -> name.substring(ITEM.length).let { id -> copy(checklist = from.checklist[id]?.let { checklist + (id to it) } ?: (checklist - id)) }
 }
 
 /** The state of sync, stored next to the tasks. sync.js describes the parts. */
@@ -122,16 +132,22 @@ private fun outranks(a: Any?, b: Any?): Boolean {
 
 // ---- state ------------------------------------------------------------------------
 
+/** Ids of removed items of a task that sync still knows, for addItems. */
+fun TaskList.removedItems(id: String): List<String> {
+    val task = tasks.find { it.id == id } ?: return emptyList()
+    return sync?.stamps?.get(id).orEmpty().keys.filter { isItem(it) && task.field(it) == null }.map { it.substring(ITEM.length) }
+}
+
 private fun Task.untouched(name: String) = name in addedFields && field(name) == addedFields[name]
 
 private fun firstStamps(task: Task): Map<String, String> {
     val created = stamp(task.createdAt, 0, BEFORE_SYNC)
     val done = task.doneAt?.let { stamp(maxOf(it, task.createdAt), 0, BEFORE_SYNC) } ?: created
-    return fieldNames.associateWith {
+    return fieldsIn(task.itemFields).associateWith {
         when {
             it == "doneAt" -> done
             task.untouched(it) -> NEVER
-            it in addedFields -> stamp(maxOf(task.createdAt, 1), 0, BEFORE_SYNC)
+            it !in firstFields -> stamp(maxOf(task.createdAt, 1), 0, BEFORE_SYNC)
             else -> created
         }
     }
@@ -151,16 +167,24 @@ internal fun withAddedFields(tasks: List<Task>, state: SyncState): TaskList? {
             pending += task.id
             return@map task
         }
-        if (!own.keys.containsAll(firstFields) || !fieldNames.all { it !in own || isStamp(own[it]) }) return null
-        val missing = addedFields.keys - own.keys
-        stamps[task.id] = own + missing.associateWith { name ->
-            val kept = extra[task.id]?.get(name) ?: return@associateWith NEVER
+        val fields = fieldsIn(own.keys, task.itemFields, extra[task.id].orEmpty().keys)
+        if (!own.keys.containsAll(firstFields) || !fields.all { it !in own || isStamp(own[it]) }) return null
+        val found = own.toMutableMap()
+        for (name in fields - own.keys) {
+            if (isItem(name) && task.field(name) != null) {
+                // An item added to the file by hand.
+                found[name] = firstStamps(task).getValue(name)
+                pending += task.id
+                continue
+            }
+            if (!isItem(name)) found[name] = NEVER
+            val kept = extra[task.id]?.get(name) ?: continue
             val rest = extra.getValue(task.id) - name
             if (rest.isEmpty()) extra -= task.id else extra[task.id] = rest
-            val read = readTask(task.id, JsonPrimitive(task.createdAt)) { if (it == name) kept[0] else task.field(it).json() } ?: return@associateWith NEVER
-            task = read
-            kept[1].string()!!
+            task = readTask(task.id, JsonPrimitive(task.createdAt), task.itemFields + name) { if (it == name) kept[0] else task.field(it).json() } ?: continue
+            found[name] = kept[1].string()!!
         }
+        stamps[task.id] = found
         task
     }
     return TaskList(list, state.copy(stamps = stamps, extra = extra, pending = pending))
@@ -185,7 +209,7 @@ fun SyncState.changed(before: List<Task>, after: List<Task>, now: Long): SyncSta
     var any = false
     for (task in after) {
         val was = old.remove(task.id)
-        val touched = fieldNames.filter { was == null || was.field(it) != task.field(it) }
+        val touched = fieldsIn(was?.itemFields.orEmpty(), task.itemFields).filter { was == null || was.field(it) != task.field(it) }
         if (touched.isEmpty()) continue
         stamps[task.id] = (if (was == null) emptyMap() else stamps.getValue(task.id)) + touched.associateWith { if (was == null) newStamp(task, it, clock) else clock }
         pending += task.id
@@ -215,7 +239,7 @@ private fun SyncState.record(task: Task) = buildJsonObject {
     put("id", JsonPrimitive(task.id))
     put("createdAt", JsonPrimitive(task.createdAt))
     val stamps = stamps.getValue(task.id)
-    put("fields", JsonObject(extra[task.id].orEmpty() + fieldNames.filter { it in firstFields || stamps[it] != NEVER }.associateWith {
+    put("fields", JsonObject(extra[task.id].orEmpty() + fieldsIn(stamps.keys).filter { it !in addedFields || stamps[it] != NEVER }.associateWith {
         JsonArray(listOf(task.field(it).json(), JsonPrimitive(stamps.getValue(it))))
     }))
 }
@@ -244,16 +268,17 @@ fun readRecord(json: JsonElement?): Record? {
     if (!fields.values.all { it is JsonArray && it.size == 2 && isStamp(it[1].string()) }) return null
     if (!fields.keys.containsAll(firstFields)) return null
     fun value(name: String) = (fields[name] as JsonArray?)?.get(0) ?: addedFields[name].json()
-    val task = readTask(id, json["createdAt"], ::value) ?: return null
+    val names = fieldsIn(fields.keys)
+    val task = readTask(id, json["createdAt"], fields.keys, ::value) ?: return null
     return Record(
         id, null, task,
-        fieldNames.associateWith { (fields[it] as JsonArray?)?.get(1).string() ?: NEVER },
-        (fields - fieldNames.toSet()).mapValues { it.value as JsonArray },
+        names.associateWith { (fields[it] as JsonArray?)?.get(1).string() ?: NEVER },
+        (fields - names.toSet()).mapValues { it.value as JsonArray },
     )
 }
 
-/** null unless every value is exactly what To Do would store. */
-internal fun readTask(id: String, created: JsonElement?, value: (String) -> JsonElement): Task? {
+/** null unless every value is exactly what To Do would store. names: the fields there are, for the items in them. */
+internal fun readTask(id: String, created: JsonElement?, names: Set<String>, value: (String) -> JsonElement): Task? {
     val createdAt = created.long()?.takeIf { it in 0..MAX_TIME } ?: return null
     val text = value("text").string()?.takeIf { it.isNotEmpty() && cleanTitle(it) == it } ?: return null
     val description = value("description").string()?.takeIf { cleanDescription(it) == it } ?: return null
@@ -262,7 +287,12 @@ internal fun readTask(id: String, created: JsonElement?, value: (String) -> Json
     val repeat = value("repeat").let { if (it is JsonNull) null else it.string()?.takeIf(::isRepeat) ?: return null }
     val starred = value("starred").boolean() ?: return null
     val doneAt = value("doneAt").let { if (it is JsonNull) null else it.long()?.takeIf { ms -> ms in 1..MAX_TIME } ?: return null }
-    return Task(id, text, description, start, due, repeat, starred, createdAt, doneAt)
+    val checklist = names.filter(::isItem).mapNotNull { name ->
+        val item = name.substring(ITEM.length)
+        val stored = value(name)
+        if (stored is JsonNull) null else item to (stored.string()?.takeIf { parseItem(item, it) != null } ?: return null)
+    }.toMap()
+    return Task(id, text, description, checklist, start, due, repeat, starred, createdAt, doneAt)
 }
 
 // ---- the hub --------------------------------------------------------------------------
@@ -271,11 +301,19 @@ internal fun readTask(id: String, created: JsonElement?, value: (String) -> Json
 fun SyncState.connected(epoch: String) =
     if (this.epoch == epoch) this else copy(epoch = epoch, cursor = 0, seen = emptyMap(), pending = stamps.keys + deleted.keys)
 
+/** The bytes of the longest record the hub takes, once encrypted: 200,000 characters of base64. */
+private const val MAX_RECORD = 149_000
+
+/**
+ * Up to limit records to send. One that is too long waits until the task is shorter: the hub would refuse all that comes with it. Only
+ * checklists filled on several devices at once get there.
+ */
 fun TaskList.outgoing(limit: Int): List<Outgoing> {
     val sync = sync ?: return emptyList()
     val byId = tasks.associateBy { it.id }
     return sync.pending.asSequence().mapNotNull { id ->
         val record = byId[id]?.let(sync::record) ?: if (id in sync.deleted) sync.deletion(id) else return@mapNotNull null
+        if (record.toString().toByteArray().size > MAX_RECORD) return@mapNotNull null
         Outgoing(id, sync.seen[id] ?: 0, sync.revision(id)!!, record)
     }.take(limit).toList()
 }
@@ -339,9 +377,9 @@ fun TaskList.merge(changes: List<Change>): TaskList {
         var newer = false
         var task: Task = mine
         val merged = stamps.getValue(id).toMutableMap()
-        for (name in fieldNames) {
-            val theirs = record.stamps.getValue(name)
-            val own = merged.getValue(name)
+        for (name in fieldsIn(merged.keys, record.stamps.keys)) {
+            val theirs = record.stamps[name] ?: NEVER
+            val own = merged[name] ?: NEVER
             if (theirs > own || (theirs == own && outranks(record.task.field(name), task.field(name)))) {
                 task = task.with(name, record.task)
                 merged[name] = theirs
@@ -375,7 +413,7 @@ fun TaskList.merge(changes: List<Change>): TaskList {
         val next = byId[id]?.let { nextTask(it, nextId(id, emptySet())) }?.takeIf { it.id !in byId && it.id !in deleted } ?: continue
         byId[next.id] = next
         added += next.id
-        stamps[next.id] = fieldNames.associateWith { newStamp(next, it, NEXT) }
+        stamps[next.id] = fieldsIn(next.itemFields).associateWith { newStamp(next, it, NEXT) }
         clock = maxOf(clock, NEXT)
         pending += next.id
     }

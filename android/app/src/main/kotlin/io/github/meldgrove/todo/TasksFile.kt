@@ -43,12 +43,13 @@ fun readTasks(text: String): TaskList {
     return readSync(file["sync"], tasks) ?: throw UnreadableFile("sync state is not valid")
 }
 
-private val taskFields = setOf("id", "createdAt") + fieldNames
+private val taskFields = setOf("id", "createdAt", "checklist") + fieldNames
 
 internal fun taskJson(task: Task) = buildJsonObject {
     put("id", JsonPrimitive(task.id))
     put("text", JsonPrimitive(task.text))
     put("description", JsonPrimitive(task.description))
+    put("checklist", objectOf(task.checklist, ::JsonPrimitive))
     put("start", JsonPrimitive(task.start))
     put("due", JsonPrimitive(task.due))
     put("repeat", JsonPrimitive(task.repeat))
@@ -62,7 +63,10 @@ private val defaults = mapOf("description" to JsonPrimitive(""), "start" to Json
 internal fun readTask(json: JsonElement): Task? {
     if (json !is JsonObject) return null
     val id = json["id"].string()?.takeIf(taskId::matches) ?: return null
-    return readTask(id, json["createdAt"]) { json[it] ?: defaults[it] ?: JsonNull }
+    val items = (json["checklist"] ?: JsonObject(emptyMap())) as? JsonObject ?: return null
+    if (!items.all { (id, item) -> itemId.matches(id) && item !is JsonNull }) return null
+    val fields = items.mapKeys { "item-" + it.key }
+    return readTask(id, json["createdAt"], fields.keys) { fields[it] ?: json[it] ?: defaults[it] ?: JsonNull }
 }
 
 private fun <V> objectOf(map: Map<String, V>, value: (V) -> JsonElement) = JsonObject(map.mapValues { value(it.value) })

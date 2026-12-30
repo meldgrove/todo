@@ -64,9 +64,32 @@ class VectorsTest {
 
     @Test fun repeats() = list("repeats").forEach {
         val doneAt = LocalDate.parse(it.text("done")).atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-        val next = nextTask(Task("t1", "Task", "Note", it.get("start").string(), it.get("due").string(), it.text("repeat"), true, 1, doneAt), "t1-r2")
+        val next = nextTask(Task("t1", "Task", "Note", emptyMap(), it.get("start").string(), it.get("due").string(), it.text("repeat"), true, 1, doneAt), "t1-r2")
         val expected = it.get("next").takeUnless { next -> next is JsonNull }
-        assertEquals("$it", expected?.let { to -> Task("t1-r2", "Task", "Note", to.get("start").string(), to.get("due").string(), to.text("repeat"), false, doneAt) }, next)
+        assertEquals("$it", expected?.let { to -> Task("t1-r2", "Task", "Note", emptyMap(), to.get("start").string(), to.get("due").string(), to.text("repeat"), false, doneAt) }, next)
+    }
+
+    @Test fun aRecordTooLongForTheHubWaits() {
+        fun list(items: Int) = listOf(Task("t1", "Task", checklist = (1..items).associate { "i$it" to "-$it " + "\u6f22".repeat(MAX_ITEM) }, createdAt = 1), Task("t2", "Other", createdAt = 1))
+            .let { TaskList(it, startSync(it, "aaaaaaaa")) }
+        assertEquals(listOf("t1", "t2"), list(200).outgoing(10).map { it.id })
+        assertEquals(listOf("t2"), list(230).outgoing(10).map { it.id })
+    }
+
+    @Test fun checklists() {
+        var tasks = listOf(Task("t1", "Task", createdAt = 1))
+        list("checklists").forEach {
+            fun item() = it.text("item")
+            tasks = when (it.text("op")) {
+                "add" -> tasks.addItems("t1", it.text("text"), it.get("now").long()!!, it.get("random").toString().toDouble(), it.get("removed").jsonArray.map { id -> id.string()!! })
+                "tick" -> tasks.tickItem("t1", item(), it.get("done").isTrue())
+                "edit" -> tasks.editItem("t1", item(), it.text("text"))
+                "move" -> tasks.moveItem("t1", item(), it.get("to").long()!!.toInt())
+                else -> listOf(tasks.single().copy(checklist = emptyMap()))
+            }
+            assertEquals("$it", it.get("checklist").jsonObject.mapValues { item -> item.value.string() }, tasks.single().checklist)
+            assertEquals("$it", it.get("items").jsonArray.map { id -> id.string() }, tasks.single().items.map { item -> item.id })
+        }
     }
 
     @Test fun turns() {

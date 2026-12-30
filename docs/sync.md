@@ -20,7 +20,7 @@ have to be online at the same time.
 ## Which change wins
 
 Each field of a task (`text`, `description`, `start`, `due`, `repeat`,
-`starred`, `doneAt`) carries a stamp of its last change:
+`starred`, `doneAt`, and `item-ID` for each checklist item) carries a stamp of its last change:
 
     1800000000000-0000-k3v9x2ab
     ms since 1970 counter device
@@ -36,14 +36,20 @@ Each field of a task (`text`, `description`, `start`, `due`, `repeat`,
   both sides. Tasks from before have stamps of when they were created or done,
   with the device `00000000`. Equal stamps with different values (copies of
   one tasks file) are settled the same way everywhere (`outranks`).
+- **Each checklist item is a field**, with its text, place, and tick in one
+  value. Items added, ticked, or moved on two devices all survive. A removed
+  item is `null` and keeps its stamp, so no device brings it back. A record
+  has to fit into the hub (200,000 characters), so once a task has had 400
+  items, new ones take the ids of removed ones. Devices that each fill a
+  checklist at the same time can still make a longer one: then that task waits
+  on the device until some of it is removed, and the others go on syncing.
 - **A repeating task has one next task.** Its id follows from the finished
   one (`t1`, `t1-r2`, `t1-r3`) and its fields get the earliest possible stamp,
   so two devices that finish the same task make the same next one, and any
   change to it wins. When a version without repeats finishes the task, the
   next device that gets the change adds the next one, unless it was deleted.
-- **Newer versions may add fields**, as they did with `start` and
-  `repeat`. A version that
-  does not know a field keeps and returns it. After an update it uses what it
+- **Newer versions may add fields**, as they did with `start`, `repeat`, and
+  the checklist. A version that does not know a field keeps and returns it. After an update it uses what it
   kept. A record without an added field says nobody has set it; any value
   somebody set wins over that. A record it cannot read is skipped, not deleted.
 

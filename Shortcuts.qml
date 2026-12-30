@@ -45,6 +45,13 @@ FocusScope {
       { keys: ["Ctrl+?"], text: "These shortcuts" },
       { keys: ["Esc"], text: inWindow ? "Back from a task, or unselect it" : "Back from a task, unselect it, or close" }
     ]).concat(inWindow ? [{ keys: ["Super+W"], text: "Close the window" }] : []) },
+    { title: "Checklist", rows: [
+      { keys: ["Tab"], text: "From the title to the checklist, then on" },
+      { keys: ["Enter"], text: "Add the typed item, or go to the next one" },
+      { keys: ["Ctrl+Space"], text: "Tick the item" },
+      { keys: ["Alt+\uf062", "Alt+\uf063"], text: "Move the item up or down" },
+      { keys: ["Backspace"], text: "Remove the emptied item" }
+    ] },
     { title: "Date picker", rows: [
       { keys: ["", ""], text: "Day before or after" },
       { keys: ["", ""], text: "Week before or after" },

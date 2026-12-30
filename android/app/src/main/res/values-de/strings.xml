@@ -11,6 +11,11 @@
     <string name="upcoming">Demnächst</string>
     <string name="no_date">Ohne Datum</string>
     <string name="someday">Irgendwann</string>
+    <string name="add_checklist">Checkliste</string>
+    <string name="add_item">Punkt hinzufügen</string>
+    <string name="move">Verschieben</string>
+    <string name="move_up">Nach oben</string>
+    <string name="move_down">Nach unten</string>
     <string name="repeat">Wiederholen</string>
     <string name="repeat_every">Alle</string>
     <string name="repeat_after">Ab der Erledigung zählen</string>

@@ -10,6 +10,9 @@ The words the code, the tests, and the README use for To Do's parts.
   dates, which sorts the task into To do's sections.
 - **Someday**: a start date without a day (`start` is `"someday"`), for a task
   with neither a star nor a due date. It has its own section in To do.
+- **Checklist**: the **items** inside a task (`checklist`), each with a text,
+  a place, and a tick. An item is one text, stored under its id: `x2048 Buy
+  milk`, with `-` in place of `x` while it is open.
 - **Repeat**: how often a task comes back (`repeat`), on its date or after it
   is done. **Next task** (`nextTask`): the one that finishing it adds.
 - **Tasks file**: `tasks.json` in `$XDG_STATE_HOME/omarchy-todo/`, loaded and
@@ -27,7 +30,7 @@ The words the code, the tests, and the README use for To Do's parts.
   Ctrl+D, Ctrl+R, and Ctrl+F act on it, or on the typed task while none is selected. Ctrl+Enter
   finishes it. Typing unselects it.
 - **Opened task**: a task shown in place of the list (Enter on the selected
-  task, or a click), its title and description edited in place.
+  task, or a click), its title, checklist, and description edited in place.
 - **List rules**: `list.js`, which decides what keys, clicks, and adding a
   task do to the tab, the selection, and the typed task. `TaskView.qml` sends
   it events and applies the effects it returns.

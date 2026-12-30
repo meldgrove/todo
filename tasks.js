@@ -15,11 +15,16 @@
 // this version does not know is refused.
 
 var FORMAT_VERSION = 4
-var TASK_FIELDS = ["id", "text", "description", "start", "due", "repeat", "starred", "createdAt", "doneAt"]
+var TASK_FIELDS = ["id", "text", "description", "checklist", "start", "due", "repeat", "starred", "createdAt", "doneAt"]
 // A start date without a day: not now, but not forgotten.
 var SOMEDAY = "someday"
 var MAX_TEXT_LENGTH = 1000
 var MAX_DESCRIPTION_LENGTH = 10000
+// With these, a task stays well below what the hub takes (MAX_BLOB there).
+var MAX_ITEM_LENGTH = 200
+var MAX_ITEMS = 100
+// Items that sync knows of one task, with the removed ones.
+var MAX_KNOWN_ITEMS = 400
 var MAX_TASKS = 10000
 // Sync joins the lists of several devices, so a file may hold more than can
 // be added on one.
@@ -305,7 +310,7 @@ function nextTurn(base, n, unit, day, today) {
 // only on that task, so every device makes the same one. The due date moves,
 // or the start date of a task without one; both keep their distance. A task
 // without dates starts again on the next turn. The star stays behind: it is
-// for now.
+// for now. The checklist starts over.
 function nextTask(task, id) {
   var m = REPEAT.exec(task.repeat || "")
   if (!m || task.doneAt === null || id.length > 64) return null
@@ -324,6 +329,7 @@ function nextTask(task, id) {
     id: id,
     text: task.text,
     description: task.description,
+    checklist: unticked(task.checklist),
     start: task.due ? early : date,
     due: task.due ? date : null,
     repeat: m[3] === "+" ? task.repeat : m[1] + m[2] + (short ? "@" + day : ""),
@@ -349,6 +355,119 @@ function isNext(id) {
   return /-r\d+$/.test(id)
 }
 
+// ---- checklist ----------------------------------------------------------------
+
+// A task's checklist is a map { id: item }. An item is one text, so that sync
+// can treat each like a field: "-" or "x" when done, its place (a number;
+// items with the same go by id), a space, and what it says: "x2048 Buy milk".
+var ITEM = /^([x-])([1-9]\d{0,14}) ([\s\S]+)$/
+var ITEM_ID = /^[a-z0-9]{1,16}$/
+var ITEM_GAP = 1024
+
+function isItem(value) {
+  var m = typeof value === "string" ? ITEM.exec(value) : null
+  return m !== null && cleanText(m[3], MAX_ITEM_LENGTH) === m[3]
+}
+
+function item(done, order, text) {
+  return (done ? "x" : "-") + order + " " + text
+}
+
+// The items in their order: [{ id, done, order, text }].
+function itemsOf(task) {
+  return Object.keys(task.checklist).map(function(id) {
+    var m = ITEM.exec(task.checklist[id])
+    return { id: id, done: m[1] === "x", order: Number(m[2]), text: m[3] }
+  }).sort(function(a, b) { return a.order - b.order || (a.id < b.id ? -1 : 1) })
+}
+
+// "2/5", or "" without a checklist.
+function progress(task) {
+  var items = itemsOf(task)
+  return items.length > 0 ? items.filter(function(i) { return i.done }).length + "/" + items.length : ""
+}
+
+function sameChecklist(a, b) {
+  var ids = Object.keys(a)
+  return ids.length === Object.keys(b).length && ids.every(function(id) { return a[id] === b[id] })
+}
+
+function unticked(checklist) {
+  var out = {}
+  for (var id in checklist) out[id] = "-" + checklist[id].substring(1)
+  return out
+}
+
+// change(copy of the checklist) changes it. The same list when nothing did.
+function changeChecklist(tasks, id, change) {
+  var task = findTask(tasks, id)
+  if (!task) return tasks
+  var checklist = {}
+  for (var i in task.checklist) checklist[i] = task.checklist[i]
+  change(checklist, itemsOf(task))
+  return sameChecklist(task.checklist, checklist) ? tasks : update(tasks, id, { checklist: checklist })
+}
+
+// Adds each line of the text as an item at the end, without the marks of a
+// Markdown list. removed: ids of removed items that sync still knows. Past
+// MAX_KNOWN_ITEMS, those are used again, from a random one on: two devices
+// then hardly ever take the same.
+function addItems(tasks, id, text, now, random, removed) {
+  return changeChecklist(tasks, id, function(checklist, items) {
+    var order = items.length > 0 ? items[items.length - 1].order : 0
+    var known = items.length + (removed ? removed.length : 0)
+    text.split(/[\r\n]+/).forEach(function(line, n) {
+      var m = /^\s*(?:[-*+]\s+)?(?:\[([ xX])\]\s+)?([\s\S]*)$/.exec(line)
+      var says = cleanText(m[2], MAX_ITEM_LENGTH)
+      if (!says || items.length >= MAX_ITEMS) return
+      var next = known < MAX_KNOWN_ITEMS || !removed.length ? newId(now, random).substring(1) + n.toString(36)
+        : removed[(Math.floor(random * removed.length) + n) % removed.length]
+      if (checklist[next] !== undefined) return
+      order += ITEM_GAP
+      known++
+      items.push(next)
+      checklist[next] = item(/x/i.test(m[1] || ""), order, says)
+    })
+  })
+}
+
+// An emptied item is removed.
+function editItem(tasks, id, itemId, text) {
+  var says = cleanText(text, MAX_ITEM_LENGTH)
+  return changeChecklist(tasks, id, function(checklist) {
+    var m = ITEM.exec(checklist[itemId] || "")
+    if (m && says) checklist[itemId] = item(m[1] === "x", m[2], says)
+    else delete checklist[itemId]
+  })
+}
+
+function tickItem(tasks, id, itemId, done) {
+  return changeChecklist(tasks, id, function(checklist) {
+    if (checklist[itemId]) checklist[itemId] = (done ? "x" : "-") + checklist[itemId].substring(1)
+  })
+}
+
+function removeItem(tasks, id, itemId) {
+  return editItem(tasks, id, itemId, "")
+}
+
+// Moves an item to this place in the list, from 0. Only its own place
+// changes, unless there is no number left between its neighbours.
+function moveItem(tasks, id, itemId, index) {
+  return changeChecklist(tasks, id, function(checklist, items) {
+    var from = items.findIndex(function(i) { return i.id === itemId })
+    if (from < 0) return
+    var moved = items.splice(from, 1)[0]
+    var to = Math.max(0, Math.min(index, items.length))
+    if (to === from) return
+    var before = to > 0 ? items[to - 1].order : 0
+    var place = to < items.length ? Math.floor((before + items[to].order) / 2) : before + ITEM_GAP
+    items.splice(to, 0, moved)
+    if (place > before) checklist[itemId] = item(moved.done, place, moved.text)
+    else items.forEach(function(i, n) { checklist[i.id] = item(i.done, (n + 1) * ITEM_GAP, i.text) })
+  })
+}
+
 // ---- storage ----------------------------------------------------------------
 
 // At most max characters of trimmed text, without half an emoji at the cut or
@@ -363,9 +482,9 @@ function cut(text, max) {
 
 // Cleaning clean text changes nothing, so a saved title or description
 // always reads back.
-function cleanText(value) {
+function cleanText(value, max) {
   if (typeof value !== "string") return ""
-  return cut(value.replace(/[\r\n\t]+/g, " ").trim(), MAX_TEXT_LENGTH)
+  return cut(value.replace(/[\r\n\t]+/g, " ").trim(), max || MAX_TEXT_LENGTH)
 }
 
 // Line endings become "\n" and the ends are trimmed.
@@ -389,6 +508,7 @@ function normalizeTask(raw) {
     id: id,
     text: text,
     description: cleanDescription(raw.description),
+    checklist: cleanChecklist(raw.checklist),
     start: isStart(raw.start) ? raw.start : null,
     due: isDateKey(raw.due) ? raw.due : null,
     repeat: isRepeat(raw.repeat) ? raw.repeat : null,
@@ -396,6 +516,13 @@ function normalizeTask(raw) {
     createdAt: finiteOrNull(raw.createdAt) || 0,
     doneAt: finiteOrNull(raw.doneAt)
   }
+}
+
+function cleanChecklist(raw) {
+  var out = {}
+  if (raw && typeof raw === "object" && !Array.isArray(raw))
+    for (var id in raw) if (ITEM_ID.test(id) && isItem(raw[id])) out[id] = raw[id]
+  return out
 }
 
 // { ok, tasks, sync, error }. sync is the stored state of sync, not checked
@@ -441,10 +568,12 @@ function parseStore(text) {
 }
 
 // Whether a stored task is exactly what normalizeTask made of it.
-// description, start, due, repeat, starred, and doneAt may be left out.
+// description, checklist, start, due, repeat, starred, and doneAt may be left out.
 function readsBack(raw, task) {
   return raw.text === task.text
     && (raw.description === undefined ? "" : raw.description) === task.description
+    && (raw.checklist === undefined || (!!raw.checklist && typeof raw.checklist === "object" && !Array.isArray(raw.checklist)
+      && sameChecklist(raw.checklist, task.checklist)))
     && (raw.start === undefined ? null : raw.start) === task.start
     && (raw.due === undefined ? null : raw.due) === task.due
     && (raw.repeat === undefined ? null : raw.repeat) === task.repeat
@@ -478,6 +607,7 @@ function addTask(tasks, draft, now, random) {
     id: id,
     text: clean,
     description: cleanDescription(draft.description),
+    checklist: {},
     start: isStart(draft.start) && !(draft.start === SOMEDAY && (due || starred)) ? draft.start : null,
     due: due,
     repeat: isRepeat(draft.repeat) ? draft.repeat : null,
@@ -513,7 +643,8 @@ function setDone(tasks, id, done, now, deleted) {
   var there = findTask(tasks, next.id)
   if (done) return there ? after : [next].concat(after)
   // Finished on two devices, createdAt is from the one that was first.
-  return there && TASK_FIELDS.every(function(f) { return f === "createdAt" || there[f] === next[f] }) ? removeTask(after, next.id) : after
+  var same = function(f) { return f === "createdAt" || (f === "checklist" ? sameChecklist(there[f], next[f]) : there[f] === next[f]) }
+  return there && TASK_FIELDS.every(same) ? removeTask(after, next.id) : after
 }
 
 // A done task keeps its star and dates: the same list. A star or a due date

@@ -13,12 +13,17 @@ import * as Hub from "./hub.mjs"
 const USAGE = `Usage: todo COMMAND
 
   list [--focus | --done | --all] [--json]
-  add TITLE [--note TEXT] [--start DATE] [--due DATE] [--repeat EVERY] [--star]
-  edit ID [--title TEXT] [--note TEXT] [--start DATE | none] [--due DATE | none]
-          [--repeat EVERY | none] [--star | --no-star]
+  show ID                 a task with its description and checklist
+  add TITLE [--note TEXT] [--item TEXT]... [--start DATE] [--due DATE]
+          [--repeat EVERY] [--star]
+  edit ID [--title TEXT] [--note TEXT] [--item TEXT]... [--start DATE | none]
+          [--due DATE | none] [--repeat EVERY | none] [--star | --no-star]
+                          --item: adds to the checklist, once for each item
                           DATE: like 2027-01-15, "15 jan", fri, tomorrow, or "in 3 days";
                           a start can also be someday
                           EVERY: like week, "2 months", or "10 days after done"
+  check ID NUMBER...      tick checklist items, as show numbers them
+  uncheck ID NUMBER...
   done ID...    undo ID...    delete ID...
                           ID: as list shows it, or its first letters
 
@@ -51,6 +56,10 @@ function every(text) {
   const repeat = Tasks.parseRepeat(text)
   if (repeat === null) throw new UsageError(`Not a repeat: ${text}`)
   return repeat
+}
+
+function addItems(tasks, sync, id, items = []) {
+  return Tasks.addItems(tasks, id, items.join("\n"), Date.now(), Math.random(), Sync.removedItems(Tasks.findTask(tasks, id), sync))
 }
 
 function find(tasks, prefix) {
@@ -91,11 +100,23 @@ async function start(config) {
   console.log(`Synced. ${Tasks.countOpen(files.read().tasks)} open tasks.`)
 }
 
+// What list says after a title.
+function details(t) {
+  const progress = Tasks.progress(t)
+  return [
+    t.starred && "*",
+    progress && `[${progress}]`,
+    Tasks.startsLater(t, today()) && ` (${Tasks.startLabel(t.start, today())})`,
+    t.due && ` (${Tasks.dueInfo(t.due, today()).label})`,
+    t.repeat && ` (${Tasks.repeatLabel(t.repeat)})`
+  ].filter(Boolean).map((text) => ` ${text}`).join("")
+}
+
 function printTasks(sections) {
   for (const section of sections) {
     console.log(`${section.title}`)
     for (const t of section.tasks) {
-      console.log(`  ${t.id}  ${t.doneAt === null ? " " : "x"} ${t.text}${t.starred ? " *" : ""}${Tasks.startsLater(t, today()) ? `  (${Tasks.startLabel(t.start, today())})` : ""}${t.due ? `  (${Tasks.dueInfo(t.due, today()).label})` : ""}${t.repeat ? `  (${Tasks.repeatLabel(t.repeat)})` : ""}`)
+      console.log(`  ${t.id}  ${t.doneAt === null ? " " : "x"} ${t.text}${details(t)}`)
     }
   }
 }
@@ -110,26 +131,40 @@ const commands = {
     else printTasks(sections)
   },
 
+  show([id]) {
+    if (!id) throw new UsageError("Which task?")
+    const t = find(files.read().tasks, id)
+    console.log(`${t.text}${details(t)}`)
+    if (t.description) console.log(`\n${t.description}`)
+    const items = Tasks.itemsOf(t)
+    if (items.length > 0) console.log("")
+    items.forEach((item, n) => console.log(`${String(n + 1).padStart(3)}  ${item.done ? "x" : " "} ${item.text}`))
+  },
+
   async add(args) {
-    const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { note: { type: "string" }, start: { type: "string" }, due: { type: "string" }, repeat: { type: "string" }, star: { type: "boolean" } } })
+    const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { note: { type: "string" }, item: { type: "string", multiple: true }, start: { type: "string" }, due: { type: "string" }, repeat: { type: "string" }, star: { type: "boolean" } } })
     const title = positionals.join(" ")
     if (!Tasks.cleanText(title)) throw new UsageError("A task needs a title.")
     const start = values.start ? day(values.start, Tasks.parseStart) : null
     const due = values.due ? day(values.due) : null
-    const { tasks } = await files.edit((list) => Tasks.addTask(list, { text: title, description: values.note, start, due, repeat: every(values.repeat ?? "none"), starred: values.star }, Date.now(), Math.random()))
+    const { tasks } = await files.edit((list, sync) => {
+      const next = Tasks.addTask(list, { text: title, description: values.note, start, due, repeat: every(values.repeat ?? "none"), starred: values.star }, Date.now(), Math.random())
+      return next === list ? list : addItems(next, sync, next[0].id, values.item)
+    })
     console.log(tasks[0].id)
     await send()
   },
 
   async edit(args) {
-    const { values, positionals: [id] } = parseArgs({ args, allowPositionals: true, allowNegative: true, options: { title: { type: "string" }, note: { type: "string" }, start: { type: "string" }, due: { type: "string" }, repeat: { type: "string" }, star: { type: "boolean" } } })
+    const { values, positionals: [id] } = parseArgs({ args, allowPositionals: true, allowNegative: true, options: { title: { type: "string" }, note: { type: "string" }, item: { type: "string", multiple: true }, start: { type: "string" }, due: { type: "string" }, repeat: { type: "string" }, star: { type: "boolean" } } })
     if (!id) throw new UsageError("Which task?")
     const start = values.start === undefined ? undefined : day(values.start, Tasks.parseStart)
     const due = values.due === undefined ? undefined : day(values.due)
     const repeat = values.repeat === undefined ? undefined : every(values.repeat)
-    await files.edit((list) => {
+    await files.edit((list, sync) => {
       const task = find(list, id)
       let next = Tasks.editTask(list, task.id, values.title ?? task.text, values.note ?? task.description)
+      next = addItems(next, sync, task.id, values.item)
       if (start !== undefined) next = Tasks.setStart(next, task.id, start)
       if (due !== undefined) next = Tasks.setDue(next, task.id, due)
       if (repeat !== undefined) next = Tasks.setRepeat(next, task.id, repeat)
@@ -140,8 +175,10 @@ const commands = {
     await send()
   },
 
-  done: (ids) => each(ids, (list, id, deleted) => Tasks.setDone(list, id, true, Date.now(), deleted)),
-  undo: (ids) => each(ids, (list, id, deleted) => Tasks.setDone(list, id, false, Date.now(), deleted)),
+  check: (args) => tick(args, true),
+  uncheck: (args) => tick(args, false),
+  done: (ids) => each(ids, (list, id, sync) => Tasks.setDone(list, id, true, Date.now(), sync?.deleted)),
+  undo: (ids) => each(ids, (list, id, sync) => Tasks.setDone(list, id, false, Date.now(), sync?.deleted)),
   delete: (ids) => each(ids, (list, id) => Tasks.removeTask(list, id)),
 
   async setup(args) {
@@ -207,7 +244,21 @@ const commands = {
 
 async function each(ids, change) {
   if (ids.length === 0) throw new UsageError("Which task?")
-  await files.edit((list, deleted) => ids.reduce((tasks, id) => change(tasks, find(tasks, id).id, deleted), list))
+  await files.edit((list, sync) => ids.reduce((tasks, id) => change(tasks, find(tasks, id).id, sync), list))
+  await send()
+}
+
+async function tick([id, ...numbers], done) {
+  if (!id || numbers.length === 0) throw new UsageError("Which task, and which items?")
+  await files.edit((list) => {
+    const task = find(list, id)
+    const items = Tasks.itemsOf(task)
+    return numbers.reduce((tasks, number) => {
+      const item = items[Number(number) - 1]
+      if (!item) throw new Error(`No item ${number}. See todo show ${id}.`)
+      return Tasks.tickItem(tasks, task.id, item.id, done)
+    }, list)
+  })
   await send()
 }
 

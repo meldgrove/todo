@@ -123,12 +123,33 @@ test("a deleted task stays deleted, also when it was edited later elsewhere", ()
 })
 
 test("turning on sync joins two lists and keeps every task", () => {
-  const task = (id, text) => ({ id, text, description: "", start: null, due: null, repeat: null, starred: false, createdAt: NOW, doneAt: null })
+  const task = (id, text) => ({ id, text, description: "", checklist: {}, start: null, due: null, repeat: null, starred: false, createdAt: NOW, doneAt: null })
   const hub = new Hub()
   const a = new Device("aaaaaaaa", [task("t1", "On the laptop")])
   const b = new Device("bbbbbbbb", [task("t2", "On the phone")])
   hub.sync(a); hub.sync(b); hub.sync(a)
   assert.deepEqual(content(a).map((t) => t.text), ["On the laptop", "On the phone"])
+  assert.deepEqual(content(a), content(b))
+})
+
+test("a checklist too long for the hub waits, and holds up nothing else", () => {
+  const hub = new Hub()
+  const [a, b] = [new Device("aaaaaaaa"), new Device("bbbbbbbb")]
+  const full = (random) => (tasks) => T.addItems(tasks, "t1", Array(T.MAX_ITEMS).fill("\u6f22".repeat(T.MAX_ITEM_LENGTH)).join("\n"), NOW, random)
+  a.edit(add("Task", "t1"), NOW)
+  a.edit((t) => T.editTask(t, "t1", "Task", "\u6f22".repeat(T.MAX_DESCRIPTION_LENGTH)), NOW)
+  hub.sync(a); hub.sync(b)
+  a.edit(full(0.1), NOW + 1)
+  b.edit(full(0.2), NOW + 1)
+  hub.sync(a); hub.sync(b)
+  b.edit(add("Other", "t2"), NOW + 2)
+  hub.sync(b); hub.sync(a)
+  assert.equal(T.itemsOf(b.task("t1")).length, 2 * T.MAX_ITEMS)
+  assert.equal(S.pendingCount(b.sync), 1)
+  assert.equal(a.task("t2").text, "Other")
+  b.edit((t) => T.itemsOf(b.task("t1")).slice(0, T.MAX_ITEMS).reduce((l, i) => T.removeItem(l, "t1", i.id), t), NOW + 3)
+  hub.sync(b); hub.sync(a)
+  assert.equal(S.pendingCount(b.sync), 0)
   assert.deepEqual(content(a), content(b))
 })
 
@@ -172,12 +193,12 @@ test("fields of a newer version are kept and passed on", () => {
 function older(device) {
   const sync = plain(device.sync)
   for (const [id, stamps] of Object.entries(sync.stamps)) {
-    for (const f of ["start", "repeat"]) {
-      if (stamps[f] !== S.NEVER) sync.extra[id] = { ...sync.extra[id], [f]: [device.task(id)[f], stamps[f]] }
+    for (const f of Object.keys(stamps).filter((f) => !S.FIRST_FIELDS.includes(f))) {
+      if (stamps[f] !== S.NEVER) sync.extra[id] = { ...sync.extra[id], [f]: [S.valueOf(device.task(id), f), stamps[f]] }
       delete stamps[f]
     }
   }
-  return JSON.stringify({ version: 3, tasks: plain(device.tasks).map(({ start, repeat, ...task }) => task), sync })
+  return JSON.stringify({ version: 3, tasks: plain(device.tasks).map(({ start, repeat, checklist, ...task }) => task), sync })
 }
 
 test("a start date survives a device whose version does not know it yet", () => {
@@ -261,6 +282,35 @@ function random(seed) {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296
   }
 }
+
+test("each checklist item keeps its latest change", () => {
+  const hub = new Hub()
+  const [a, b] = [new Device("aaaaaaaa"), new Device("bbbbbbbb")]
+  const says = (d) => plain(T.itemsOf(d.task("t1"))).map((i) => (i.done ? "x " : "- ") + i.text)
+  a.edit(add("Shopping", "t1"), NOW)
+  a.edit((t) => T.addItems(t, "t1", "Bread\nMilk\nEggs", NOW, 0.1), NOW + 1)
+  hub.sync(a); hub.sync(b)
+  const [bread, milk, eggs] = T.itemsOf(a.task("t1")).map((i) => i.id)
+  a.edit((t) => T.tickItem(t, "t1", bread, true), NOW + 1000)
+  a.edit((t) => T.removeItem(t, "t1", eggs), NOW + 1001)
+  a.edit((t) => T.addItems(t, "t1", "Tea", NOW + 1002, 0.2), NOW + 1002)
+  b.edit((t) => T.editItem(t, "t1", milk, "Oat milk"), NOW + 1003)
+  b.edit((t) => T.addItems(t, "t1", "Jam", NOW + 1004, 0.3), NOW + 1004)
+  for (const d of [a, b, a]) hub.sync(d)
+  assert.deepEqual(says(a), ["x Bread", "- Oat milk", "- Tea", "- Jam"])
+  assert.deepEqual(content(a), content(b))
+  assert.deepEqual(plain(S.removedItems(a.task("t1"), a.sync)), [eggs])
+
+  // Through the tasks file of a version that knows no checklists, and back.
+  const file = T.parseStore(older(a))
+  assert.deepEqual(plain(file.tasks[0].checklist), {})
+  assert.deepEqual(plain(S.readState(file.sync, file.tasks)), plain({ tasks: a.tasks, sync: a.sync }))
+  // An item added to the file by hand.
+  const byHand = plain(a.tasks)
+  byHand[0].checklist.hand = "-9999 By hand"
+  const state = S.readState(plain(a.sync), byHand)
+  assert.ok(state.sync.stamps.t1["item-hand"] && state.sync.pending.t1)
+})
 
 test("a repeating task finished on two devices has one next task", () => {
   const hub = new Hub()
@@ -351,7 +401,7 @@ test("devices that edit and sync at random always end up equal", () => {
     const r = random(seed)
     const pick = (list) => list[Math.floor(r() * list.length)]
     let hub = new Hub("one")
-    const shared = Array.from({ length: 3 }, (_, i) => ({ id: `s${i}`, text: `Shared ${i}`, description: "", start: null, due: null, repeat: null, starred: false, createdAt: NOW + i, doneAt: null }))
+    const shared = Array.from({ length: 3 }, (_, i) => ({ id: `s${i}`, text: `Shared ${i}`, description: "", checklist: {}, start: null, due: null, repeat: null, starred: false, createdAt: NOW + i, doneAt: null }))
     // Two start from copies of one file, one of them edited before sync.
     const devices = [new Device("aaaaaaaa", shared), new Device("bbbbbbbb", shared.map((t, i) => i ? t : { ...t, text: "Edited copy" })), new Device("cccccccc"), new Device("dddddddd")]
     devices.forEach((d) => { d.offset = Math.floor((r() - 0.5) * 100_000) })
@@ -367,6 +417,15 @@ test("devices that edit and sync at random always end up equal", () => {
       else if (action < 0.7) d.edit((t) => T.editTask(t, id, d.task(id).text, `Text ${step}`), now)
       else if (action < 0.78) d.edit((t) => T.setDone(t, id, d.task(id).doneAt === null, now, d.sync.deleted), now)
       else if (action < 0.86) d.edit((t) => T.toggleStar(t, id), now)
+      else if (action < 0.82) d.edit((t) => {
+        const items = T.itemsOf(d.task(id))
+        const item = items.length ? pick(items).id : ""
+        const op = r()
+        if (op < 0.4 || !item) return T.addItems(t, id, `Item ${step}\nAnd ${step}`, now, r(), S.removedItems(d.task(id), d.sync))
+        if (op < 0.6) return T.tickItem(t, id, item, r() < 0.7)
+        if (op < 0.75) return T.editItem(t, id, item, `Edited ${step}`)
+        return op < 0.9 ? T.removeItem(t, id, item) : T.moveItem(t, id, item, Math.floor(r() * items.length))
+      }, now)
       else if (action < 0.88) d.edit((t) => T.setRepeat(t, id, pick(["1w", "1m", "3d+", null])), now)
       else if (action < 0.9) d.edit((t) => T.setDue(t, id, pick(["2027-01-01", "2027-02-02", null])), now)
       else if (action < 0.93) d.edit((t) => T.setStart(t, id, pick(["2027-01-01", "2027-02-02", null])), now)
