@@ -229,17 +229,20 @@ function lists() {
     const [a, b, c] = [0, 0, 0].map(() => tasks[pick(tasks.length)].id)
     const focus = Places.sections(tasks, "focus", TODAY)[0]?.tasks ?? []
     const now = START + 1000 * i
+    // Two that were made in the same moment, or the same one twice.
+    const [d, e = d] = tasks.filter((t) => Places.orderKey(t) === Places.orderKey(Tasks.findTask(tasks, b))).map((t) => t.id).sort()
     const [op, args, next] = [
       () => ["move", { id: a, before: b, after: c, now }, Places.move(tasks, a, b, c, now)],
       () => ["move", { id: a, before: null, after: c, now, parent: b }, Places.move(tasks, a, null, c, now, b)],
       () => ["move", { id: a, before: b, after: null, now, parent: null }, Places.move(tasks, a, b, null, now, null)],
+      () => ["move", { id: a, before: d, after: e, now }, Places.move(tasks, a, d, e, now)],
       () => ["parent", { id: a, parent: b, now }, Places.setParent(tasks, a, b, now)],
       () => ["focus", { id: focus.length ? focus[pick(focus.length)].id : a, index: pick(6) }],
       () => ["focus", { id: focus.length ? focus[pick(focus.length)].id : a, index: pick(6) }],
       () => ["finish", { id: a, now }, Places.finishProject(tasks, a, now)],
       () => ["remove", { id: a }, Places.remove(tasks, a)],
       () => ["clear", {}, Places.clearDone(tasks)]
-    ][i === 79 ? 8 : pick(8)]()
+    ][i === 79 ? 9 : pick(9)]()
     const before = tasks
     tasks = plain(op === "focus" ? Places.moveInFocus(tasks, args.id, args.index, TODAY) : next)
     const was = new Map(before.map((t) => [t.id, JSON.stringify(t)]))
