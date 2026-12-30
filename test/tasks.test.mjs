@@ -19,7 +19,7 @@ const NOW = new Date(2026, 10, 14, 9, 30).getTime() // Sat 14 Nov 2026, 09:30
 const TODAY = "2026-11-14"
 
 function task(over) {
-  return { id: "a", text: "Task", description: "", start: null, due: null, repeat: null, starred: false, createdAt: 1, doneAt: null, ...over }
+  return { id: "a", text: "Task", description: "", checklist: {}, start: null, due: null, repeat: null, starred: false, createdAt: 1, doneAt: null, ...over }
 }
 
 test("date keys are local calendar days and reject impossible dates", () => {
@@ -84,12 +84,12 @@ test("parseStore accepts an empty file and refuses what it cannot read", () => {
 test("parseStore refuses a file with any task it cannot read back exactly", () => {
   const good = {
     id: "a", text: "Call the bank", description: "Ask about the fee.\n\nAccount ending 4711",
-    start: "2026-11-10", due: "2026-11-20", repeat: "1m@31", starred: true, createdAt: 5, doneAt: null
+    checklist: { i1: "x1024 Find the card", i2: "-2048 Dial" }, start: "2026-11-10", due: "2026-11-20", repeat: "1m@31", starred: true, createdAt: 5, doneAt: null
   }
   const file = (...tasks) => JSON.stringify({ version: 4, tasks })
   assert.deepEqual(plain(T.parseStore(file(good))).tasks, [good])
   assert.deepEqual(plain(T.parseStore(file({ id: "b", text: "Short", createdAt: 7 }))).tasks, [
-    { id: "b", text: "Short", description: "", start: null, due: null, repeat: null, starred: false, createdAt: 7, doneAt: null }
+    { id: "b", text: "Short", description: "", checklist: {}, start: null, due: null, repeat: null, starred: false, createdAt: 7, doneAt: null }
   ])
   const bad = [
     "not an object",
@@ -341,6 +341,60 @@ test("typed repeats and their labels", () => {
   const labels = { "1w": "every week", "2w": "every 2 weeks", "1m@31": "every month", "1d+": "1 day after done", "3m+": "3 months after done" }
   for (const [repeat, label] of Object.entries(labels)) assert.equal(T.repeatLabel(repeat), label)
   assert.equal(T.repeatLabel(null), "")
+})
+
+test("checklist items keep their order, ticks, and text", () => {
+  const says = (list) => plain(T.itemsOf(list[0])).map((i) => (i.done ? "x " : "- ") + i.text)
+  const ids = (list) => plain(T.itemsOf(list[0])).map((i) => i.id)
+  let list = T.addItems([task({})], "a", "Bread\n\n- [x] Milk\n  * Eggs \u2028 6", NOW, 0.5)
+  assert.deepEqual(says(list), ["- Bread", "x Milk", "- Eggs \u2028 6"])
+  assert.equal(T.progress(list[0]), "1/3")
+  const [bread, milk, eggs] = ids(list)
+  list = T.moveItem(list, "a", eggs, 0)
+  assert.deepEqual(ids(list), [eggs, bread, milk])
+  // One item changed, so another device's change to the others survives.
+  assert.equal(list[0].checklist[bread], "-1024 Bread")
+  list = T.tickItem(list, "a", bread, true)
+  list = T.editItem(list, "a", milk, " Oat milk ")
+  assert.deepEqual(says(list), ["- Eggs \u2028 6", "x Bread", "x Oat milk"])
+  assert.equal(T.tickItem(list, "a", bread, true), list)
+  assert.equal(T.moveItem(list, "a", bread, 1), list)
+  assert.deepEqual(says(T.editItem(list, "a", milk, " ")), ["- Eggs \u2028 6", "x Bread"])
+  assert.deepEqual(says(T.removeItem(list, "a", eggs)), ["x Bread", "x Oat milk"])
+  assert.equal(T.progress(task({})), "")
+  assert.equal(T.addItems(list, "a", " \n", NOW, 0.5), list)
+
+  // Moved to the front until no number is left there.
+  for (let i = 0; i < 40; i++) {
+    const last = ids(list)[2]
+    list = T.moveItem(list, "a", last, 0)
+    assert.equal(ids(list)[0], last)
+  }
+  const file = T.parseStore(T.serialize(list, null))
+  assert.deepEqual(plain(file.tasks), plain(list))
+})
+
+test("a checklist stays within what the hub takes", () => {
+  let list = T.addItems([task({})], "a", "x".repeat(300), NOW, 0.5)
+  assert.equal(T.itemsOf(list[0])[0].text.length, T.MAX_ITEM_LENGTH)
+  list = T.addItems(list, "a", Array(150).fill("More").join("\n"), NOW, 0.6)
+  assert.equal(T.itemsOf(list[0]).length, T.MAX_ITEMS)
+  // Many removed: their ids are used again.
+  const removed = Array.from({ length: T.MAX_KNOWN_ITEMS }, (_, i) => "r" + i)
+  const [added] = T.addItems([task({})], "a", "One\nTwo", NOW, 0.999, removed)
+  assert.deepEqual(Object.keys(added.checklist), ["r399", "r0"])
+})
+
+test("parseStore refuses a checklist it cannot read back", () => {
+  for (const checklist of [[], "x", null, { i1: "1024 No mark" }, { i1: "-0 Zero" }, { i1: "-1  Space" }, { i1: "-1 " }, { "I-1": "-1 Id" }, { i1: "-1 " + "x".repeat(201) }])
+    assert.equal(T.parseStore(JSON.stringify({ version: 4, tasks: [task({ checklist })] })).ok, false, JSON.stringify(checklist))
+})
+
+test("the next task has the checklist, unticked", () => {
+  const list = T.setDone([task({ repeat: "1d", checklist: { i1: "x5 Salt" } })], "a", true, NOW)
+  assert.deepEqual(plain(list[0].checklist), { i1: "-5 Salt" })
+  assert.equal(T.setDone(list, "a", false, NOW).length, 1)
+  assert.equal(T.setDone(T.tickItem(list, "a-r2", "i1", true), "a", false, NOW).length, 2)
 })
 
 test("start labels", () => {

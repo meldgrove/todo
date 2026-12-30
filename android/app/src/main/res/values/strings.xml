@@ -12,6 +12,11 @@
     <string name="upcoming">Upcoming</string>
     <string name="no_date">No date</string>
     <string name="someday">Someday</string>
+    <string name="add_checklist">Checklist</string>
+    <string name="add_item">Add an item</string>
+    <string name="move">Move</string>
+    <string name="move_up">Move up</string>
+    <string name="move_down">Move down</string>
     <string name="repeat">Repeat</string>
     <string name="repeat_every">Every</string>
     <string name="repeat_after">Count from when it is done</string>

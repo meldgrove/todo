@@ -50,6 +50,7 @@ omarchy plugin remove simonmcschubert.todo
 | `Ctrl+F` | Stars or unstars the selected task, or the typed task when none is selected. |
 | `Ctrl+Enter` | Finishes the selected or opened task and selects the next one. Under Done, it opens the task again. |
 | `Alt+1` / `Alt+2` / `Alt+3` | Focus / To do / Done, in the window. |
+| `Tab` / `Shift+Tab` in a task | Goes from the title to the [checklist](#checklists), the description, and back. |
 | `Ctrl+?` | All keyboard shortcuts (also the keyboard icon at the top). `Esc` closes them. |
 
 ![Quick add](docs/quick-add.png)
@@ -96,6 +97,24 @@ brings it back.
 
 ![Someday at the bottom of To do](docs/someday.png)
 
+### Checklists
+
+An opened task has a checklist between its title and its description, for the
+steps in it or the things to buy. The list shows how much is done, like
+`2/5`. Ticking every item does not finish the task.
+
+![A task with a checklist](docs/checklist.png)
+
+- `Enter` adds the typed item, and the next can follow. Pasted lines become
+  one item each, also from a Markdown list.
+- Click an item to change it. `Up` and `Down` go through the items,
+  `Ctrl+Space` ticks one, and `Alt+Up` and `Alt+Down` move it.
+- `Backspace` in an emptied item removes it. On hover there are a grip to drag
+  it by and a bin.
+
+A task holds up to 100 items of 200 characters. The next task of a repeating
+one starts with all of them unticked.
+
 ### Repeating tasks
 
 A task can repeat every few days, weeks, months, or years. When you finish it,
@@ -106,7 +125,7 @@ the next one appears with new dates, so there is never more than one open:
 - **After it is done**: 10 days after you last watered the plants, whenever
   that was.
 
-The next task gets the title and description, not the star. Its due date
+The next task gets the title, description, and checklist, not the star. Its due date
 moves, and its start date with it. A task without dates gets a start date, so
 it stays out of Focus until then. Opening a finished task again takes the next
 one away, unless you changed that already. To end it, choose **Never** or
@@ -227,7 +246,8 @@ todo list
 
 Commands read and change the list on this device. `todo run` keeps it in sync
 until stopped, `todo sync` exchanges changes once, and `todo help` lists the
-rest. To keep it in sync all the time, run it as a service: copy
+rest. `todo show ID` numbers the items of a checklist, `todo check ID 1 2`
+ticks them, and `--item TEXT` with `add` or `edit` adds one. To keep it in sync all the time, run it as a service: copy
 `sync/todo.service` to `~/.config/systemd/user/`, then
 
 ```bash

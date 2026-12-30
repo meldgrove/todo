@@ -123,6 +123,16 @@ Item {
   function setStart(id, start) { return run("setStart", function() { return commit(Tasks.setStart(tasks, id, start)) }) }
   function setRepeat(id, repeat) { return run("setRepeat", function() { return commit(Tasks.setRepeat(tasks, id, repeat)) }) }
   function edit(id, text, description) { return run("edit", function() { return commit(Tasks.editTask(tasks, id, text, description)) }) }
+  // Item changes: the checklist of the task with this id. text: an item a line.
+  function addItems(id, text) {
+    return run("addItems", function() {
+      return commit(Tasks.addItems(tasks, id, text, Date.now(), Math.random(), Sync.removedItems(Tasks.findTask(tasks, id), sync)))
+    })
+  }
+  function editItem(id, item, text) { return run("editItem", function() { return commit(Tasks.editItem(tasks, id, item, text)) }) }
+  function tickItem(id, item, done) { return run("tickItem", function() { return commit(Tasks.tickItem(tasks, id, item, done)) }) }
+  function removeItem(id, item) { return run("removeItem", function() { return commit(Tasks.removeItem(tasks, id, item)) }) }
+  function moveItem(id, item, index) { return run("moveItem", function() { return commit(Tasks.moveItem(tasks, id, item, index)) }) }
   function remove(id) { return run("remove", function() { return commit(Tasks.removeTask(tasks, id)) }) }
   function clearDone() { return run("clearDone", function() { return commit(Tasks.clearDone(tasks)) }) }
 

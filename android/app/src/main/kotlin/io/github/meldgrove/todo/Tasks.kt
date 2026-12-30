@@ -13,6 +13,13 @@ import java.time.temporal.ChronoUnit
 const val MAX_TITLE = 1000
 const val MAX_DESCRIPTION = 10000
 
+// With these, a task stays well below what the hub takes.
+const val MAX_ITEM = 200
+const val MAX_ITEMS = 100
+
+/** Items that sync knows of one task, with the removed ones. */
+const val MAX_KNOWN_ITEMS = 400
+
 /** A start date without a day: not now, but not forgotten. */
 const val SOMEDAY = "someday"
 
@@ -21,6 +28,8 @@ data class Task(
     val id: String,
     val text: String,
     val description: String = "",
+    /** Items by id, each one text: see parseItem. */
+    val checklist: Map<String, String> = emptyMap(),
     val start: String? = null,
     val due: String? = null,
     val repeat: String? = null,
@@ -53,7 +62,11 @@ private val lineBreaks = Regex("[\r\n\t]+")
 private val lineEndings = Regex("\r\n?")
 
 /** One line. */
-fun cleanTitle(text: String) = cut(lineBreaks.replace(text, " ").trim(::isJsSpace), MAX_TITLE)
+fun cleanTitle(text: String) = cleanLine(text, MAX_TITLE)
+
+fun cleanItem(text: String) = cleanLine(text, MAX_ITEM)
+
+private fun cleanLine(text: String, max: Int) = cut(lineBreaks.replace(text, " ").trim(::isJsSpace), max)
 
 fun cleanDescription(text: String) = cut(lineEndings.replace(text, "\n").trim(::isJsSpace), MAX_DESCRIPTION)
 
@@ -131,7 +144,7 @@ fun nextTask(task: Task, id: String): Task? {
     if (listOfNotNull(date, early).any { it.year !in 1000..9999 }) return null
     val short = !repeat.afterDone && repeat.unit in "my" && date.dayOfMonth != day
     return Task(
-        id, task.text, task.description,
+        id, task.text, task.description, task.checklist.mapValues { "-" + it.value.drop(1) },
         start = (if (task.due != null) early else date)?.toString(), due = if (task.due != null) date.toString() else null,
         repeat = repeat.copy(day = if (short) day else null).toString(), createdAt = task.doneAt,
     )
@@ -148,6 +161,78 @@ fun nextId(id: String, deleted: Set<String>): String {
 /** Whether a new task with this id follows a repeating one. */
 fun isNext(id: String) = nextFormat.matches(id)
 
+// ---- checklist ----------------------------------------------------------------
+
+private const val ITEM_GAP = 1024L
+private val itemFormat = Regex("""([x-])([1-9]\d{0,14}) ([\s\S]+)""")
+val itemId = Regex("[a-z0-9]{1,16}")
+
+/** order: its place among the items; items with the same go by id. Stored as "x2048 Buy milk", "-" in place of "x" while it is open. */
+data class Item(val id: String, val done: Boolean, val order: Long, val text: String) {
+    fun stored() = (if (done) "x" else "-") + order + " " + text
+}
+
+fun parseItem(id: String, stored: String): Item? {
+    val (mark, order, text) = itemFormat.matchEntire(stored)?.destructured ?: return null
+    return Item(id, mark == "x", order.toLong(), text).takeIf { cleanItem(text) == text }
+}
+
+val Task.items get() = checklist.mapNotNull { (id, stored) -> parseItem(id, stored) }.sortedWith(compareBy({ it.order }, { it.id }))
+
+/** "2/5", or null without a checklist. */
+val Task.progress get() = items.takeIf { it.isNotEmpty() }?.let { all -> "${all.count { it.done }}/${all.size}" }
+
+private fun List<Task>.changeItems(id: String, change: (List<Item>) -> List<Item>) = change(id) { task ->
+    task.copy(checklist = change(task.items).associate { it.id to it.stored() })
+}
+
+private val itemLine = Regex("""\s*(?:[-*+]\s+)?(?:\[([ xX])]\s+)?([\s\S]*)""")
+private val anyLineBreaks = Regex("[\r\n]+")
+
+/**
+ * Adds each line of the text as an item at the end, without the marks of a Markdown list. random: from 0 to below 1.
+ * removed: ids of removed items that sync still knows. Past MAX_KNOWN_ITEMS, those are used again, from a random one on: two devices
+ * then hardly ever take the same.
+ */
+fun List<Task>.addItems(id: String, text: String, now: Long, random: Double, removed: List<String> = emptyList()) = changeItems(id) { items ->
+    val all = items.toMutableList()
+    var order = items.lastOrNull()?.order ?: 0
+    var known = items.size + removed.size
+    text.split(anyLineBreaks).forEachIndexed { n, line ->
+        val (mark, rest) = itemLine.matchEntire(line)!!.destructured
+        val says = cleanItem(rest)
+        if (says.isEmpty() || all.size >= MAX_ITEMS) return@forEachIndexed
+        val next = if (known < MAX_KNOWN_ITEMS || removed.isEmpty()) now.toString(36) + (random * 36 * 36 * 36 * 36).toInt().toString(36) + n.toString(36)
+        else removed[((random * removed.size).toInt() + n) % removed.size]
+        if (all.any { it.id == next }) return@forEachIndexed
+        order += ITEM_GAP
+        known++
+        all += Item(next, mark.lowercase() == "x", order, says)
+    }
+    all
+}
+
+/** An emptied item is removed. */
+fun List<Task>.editItem(id: String, item: String, text: String) = changeItems(id) { items ->
+    val says = cleanItem(text)
+    items.mapNotNull { if (it.id != item) it else if (says.isEmpty()) null else it.copy(text = says) }
+}
+
+fun List<Task>.tickItem(id: String, item: String, done: Boolean) = changeItems(id) { items -> items.map { if (it.id == item) it.copy(done = done) else it } }
+
+/** Moves an item to this place in the list. Only its own place changes, unless there is no number left between its neighbours. */
+fun List<Task>.moveItem(id: String, item: String, index: Int) = changeItems(id) { items ->
+    val from = items.indexOfFirst { it.id == item }
+    if (from < 0) return@changeItems items
+    val others = items - items[from]
+    val to = index.coerceIn(0, others.size)
+    if (to == from) return@changeItems items
+    val before = others.getOrNull(to - 1)?.order ?: 0
+    val place = others.getOrNull(to)?.let { (before + it.order) / 2 } ?: (before + ITEM_GAP)
+    val all = others.toMutableList().also { it.add(to, items[from].copy(order = place)) }
+    if (place > before) all else all.mapIndexed { n, it -> it.copy(order = (n + 1) * ITEM_GAP) }
+}
+
 // ---- changes: each returns a new list, or the same when nothing changes -----
 
 private fun List<Task>.change(id: String, change: (Task) -> Task): List<Task> {
@@ -163,7 +248,7 @@ fun List<Task>.add(draft: Task, now: Long, random: Int): List<Task> {
     if (text.isEmpty()) return this
     val id = "t" + now.toString(36) + random.mod(36 * 36 * 36 * 36).toString(36)
     val start = draft.start.takeIf { it != SOMEDAY || draft.someday }
-    return listOf(draft.copy(id = id, text = text, description = cleanDescription(draft.description), start = start, createdAt = now)) + this
+    return listOf(draft.copy(id = id, text = text, description = cleanDescription(draft.description), checklist = emptyMap(), start = start, createdAt = now)) + this
 }
 
 /** An empty title keeps the old one. */

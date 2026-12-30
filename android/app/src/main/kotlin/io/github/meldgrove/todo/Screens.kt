@@ -253,6 +253,7 @@ private fun TaskRow(task: Task, today: LocalDate, onOpen: () -> Unit, onTick: ()
                         },
                     )
                 }
+                task.progress?.let { Detail(it) }
                 task.repeat?.takeIf { task.open }?.let(Repeat::parse)?.let {
                     Icon(painterResource(R.drawable.ic_repeat), repeatLabel(it), Modifier.size(14.dp), MaterialTheme.colorScheme.onSurfaceVariant)
                 }

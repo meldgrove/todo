@@ -78,6 +78,8 @@ FocusScope {
   // whether the event did anything.
   function send(event, anchor) {
     if (!store) return false
+    // A repeating task hands on what is typed when it is finished.
+    if (taskOpen && event.name === "Ctrl+Enter") detail.save()
     var result = List.step(ui, event, {
       surface: surface, rows: rows, typed: input.text, description: newDescription.text,
       taskOpen: taskOpen, store: store
@@ -581,6 +583,17 @@ FocusScope {
           }
         }
 
+        // How much of the checklist is done.
+        Text {
+          Layout.alignment: Qt.AlignVCenter
+          visible: text !== ""
+          textFormat: Text.PlainText
+          text: rowItem.task ? Tasks.progress(rowItem.task) : ""
+          color: view.dim
+          font.family: view.fontFamily
+          font.pixelSize: Style.font.caption
+        }
+
         // Start date while it is ahead: click to change. Open tasks without
         // one show the hourglass on hover.
         Text {
@@ -709,7 +722,9 @@ FocusScope {
     anchors.fill: parent
     visible: view.taskOpen
     store: view.store
+    tall: view.inWindow
     foreground: view.foreground
+    background: view.background
     accent: view.accent
     urgent: view.urgent
     fontFamily: view.fontFamily

@@ -81,11 +81,10 @@ export class Files {
     }
   }
 
-  // A change made by a person on this device: change(tasks, deleted), with the
-  // ids sync has seen deleted.
+  // A change made by a person on this device: change(tasks, sync).
   edit(change) {
     return this.update(({ tasks, sync }) => {
-      const next = change(tasks, sync?.deleted)
+      const next = change(tasks, sync)
       return { tasks: next, sync: sync ? Sync.changed(tasks, next, sync, Date.now()) : null }
     })
   }
