@@ -238,7 +238,9 @@ FocusScope {
         Label {
           visible: box.on && !!box.client && box.client.pairLink !== ""
           color: box.dim
-          text: "Scan this in To Do on the phone, or paste the link on a computer. It works once, for 10 minutes. "
+          text: (codeFrame.rows.length > 0 ? "Scan this in To Do on the phone, or paste the link on a computer. "
+              : "Paste this link in To Do on the new device. For a code to scan, install qrencode. ")
+            + "It works once, for 10 minutes. "
             + "Whoever has it can read your tasks."
         }
 

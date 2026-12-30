@@ -142,8 +142,9 @@ On Omarchy, sync needs Node.js: `omarchy install dev-env node`.
 - **First device:** click the cloud at the top and enter the hub's address and
   the setup key.
 - **Every other device:** click the cloud on a device that syncs, then **Add
-  a device**. Scan the code or paste the link on the new one. It works once,
-  for 10 minutes. Whoever has it can read your tasks.
+  a device**. In To Do on the new one, click the cloud, then scan the code or
+  paste the link. The code is only in To Do, not on the page the link opens.
+  It works once, for 10 minutes. Whoever has it can read your tasks.
 
 The cloud also lists your devices, removes one, and stops syncing. It is
 crossed out while there is no connection.

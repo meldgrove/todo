@@ -18,7 +18,8 @@ export default {
   async fetch(request, env) {
     const { pathname } = new URL(request.url)
     if (pathname.startsWith("/api/")) return env.HUB.getByName("hub").fetch(request)
-    if (pathname === "/pair") return page("Scan this code with To Do", "In To Do on the new device, open Sync and scan the code or paste the link.")
+    if (pathname === "/pair") return page("Add a device to To Do", "This page has no code to scan. In To Do on the new device, tap the cloud and paste this page's address. " +
+      "To scan a code instead, open To Do on a device that already syncs, click the cloud, then Add a device.")
     if (pathname === "/") return page("To Do hub", "This hub passes encrypted changes between devices. There is nothing to see here.")
     return new Response("Not found", { status: 404 })
   }

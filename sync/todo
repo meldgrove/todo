@@ -21,7 +21,8 @@ const USAGE = `Usage: todo COMMAND
   setup HUB [--reset]     add the first device; asks for the hub's setup key.
                           --reset: forget what is on the hub and start over
   join                    add this device; asks for the link another one shows
-  pair                    show a link and a code that add another device
+  pair                    show a link that adds another device, and with
+                          qrencode installed a code to scan
   devices                 list the devices       remove-device ID
   sync                    exchange changes once  run   stay in sync until stopped
   leave                   stop syncing here; the tasks stay
@@ -141,7 +142,10 @@ const commands = {
 
   async pair() {
     const { link } = await Hub.pair(connected())
-    if (process.stdout.isTTY) spawnSync("qrencode", ["-t", "ANSIUTF8", "-o", "-"], { input: link, stdio: ["pipe", "inherit", "ignore"] })
+    if (process.stdout.isTTY) {
+      const { error } = spawnSync("qrencode", ["-t", "ANSIUTF8", "-o", "-"], { input: link, stdio: ["pipe", "inherit", "ignore"] })
+      if (error) console.error("Install qrencode to get a code to scan here. Without it, paste this link on the new device:")
+    }
     console.log(link)
     console.error("Works once, for 10 minutes. Whoever has it can read your tasks.")
   },
