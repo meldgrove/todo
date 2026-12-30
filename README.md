@@ -124,6 +124,7 @@ you make up. Keep it: it adds the first device and can reset the hub.
 It copies the hub into a repository of your GitHub account and deploys it from
 there.
 Afterwards Cloudflare shows the address, like `https://todo-hub.NAME.workers.dev`.
+A new address can take a minute until it answers.
 
 Or from a terminal, with Node.js 22 or newer:
 
