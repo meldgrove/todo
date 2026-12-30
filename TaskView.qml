@@ -6,6 +6,7 @@ import qs.Commons as Commons
 import qs.Ui as Ui
 import "tasks.js" as Tasks
 import "list.js" as List
+import "markdown.js" as Markdown
 
 // The task list UI, shown in the window, the drop-down, and quick add
 // (surface). The window has all tabs, the drop-down only Focus, and quick
@@ -23,8 +24,8 @@ FocusScope {
   property string surface: "window"
   readonly property bool inWindow: surface === "window"
   readonly property bool quickAdd: surface === "add"
-  // The list rules' state (list.js): tab, selectedId, shortcutsShown,
-  // describing, newStart, newDue, newRepeat, newStarred, pickerTarget, pickerField.
+  // The list rules' state (list.js): tab, selectedId, searching,
+  // shortcutsShown, describing, newStart, newDue, newRepeat, newStarred, pickerTarget, pickerField.
   property var ui: List.initial("window")
   // Where the date picker may open. Unset, it is the whole window.
   property Item popupBounds: null
@@ -38,7 +39,8 @@ FocusScope {
   property string fontFamily: Style.font.family
   readonly property color dim: Util.alpha(foreground, 0.55)
 
-  readonly property var rows: !store ? [] : (ui.tab === "focus" ? store.focusRows
+  readonly property var rows: !store ? [] : ui.searching ? Tasks.rows(Tasks.searchSections(store.tasks, store.today, searchInput.text))
+                                         : (ui.tab === "focus" ? store.focusRows
                                            : ui.tab === "open" ? store.openRows : store.doneRows)
   // A task opened from the list replaces the list until Back or Esc.
   readonly property bool taskOpen: detail.task !== null
@@ -69,6 +71,12 @@ FocusScope {
     send({ type: "back" })
   }
 
+  // The drop-down opens: as focusInput, without the last search.
+  function reset() {
+    syncBox.close()
+    send({ type: "reset" })
+  }
+
   function submit() {
     send({ type: "submit" })
   }
@@ -92,10 +100,12 @@ FocusScope {
     else if (effects.focus === "title") input.forceActiveFocus()
     else if (effects.focus === "description") newDescription.forceActiveFocus()
     else if (effects.focus === "shortcuts") shortcuts.forceActiveFocus()
+    else if (effects.focus === "search") searchInput.forceActiveFocus()
     if (effects.clearTyped) {
       input.text = ""
       newDescription.text = ""
     }
+    if (effects.clearSearch) searchInput.text = ""
     if (effects.scrollTop) flick.contentY = 0
     if (effects.picker) openPicker(effects.picker, anchor)
     if (effects.openTask) detail.show(effects.openTask)
@@ -126,6 +136,7 @@ FocusScope {
       if (key === Qt.Key_D) return "Ctrl+D"
       if (key === Qt.Key_R) return "Ctrl+R"
       if (key === Qt.Key_F) return "Ctrl+F"
+      if (key === Qt.Key_K) return "Ctrl+K"
       if (key === Qt.Key_Return || key === Qt.Key_Enter) return "Ctrl+Enter"
       if (key === Qt.Key_Question || (key === Qt.Key_Slash && (mods & Qt.ShiftModifier))) return "Ctrl+?"
       return ""
@@ -198,7 +209,7 @@ FocusScope {
         iconText: ""
         text: "Focus  " + (view.store ? view.store.focusCount : 0)
         bordered: true
-        selected: view.ui.tab === "focus"
+        selected: view.ui.tab === "focus" && !view.ui.searching
         foreground: view.foreground
         fontFamily: view.fontFamily
         tooltipText: view.inWindow
@@ -211,7 +222,7 @@ FocusScope {
         iconText: ""
         text: "To do  " + (view.store ? view.store.openCount : 0)
         bordered: true
-        selected: view.ui.tab === "open"
+        selected: view.ui.tab === "open" && !view.ui.searching
         foreground: view.foreground
         fontFamily: view.fontFamily
         tooltipText: "Alt+2"
@@ -222,7 +233,7 @@ FocusScope {
         iconText: ""
         text: "Done  " + (view.store ? view.store.doneCount : 0)
         bordered: true
-        selected: view.ui.tab === "done"
+        selected: view.ui.tab === "done" && !view.ui.searching
         foreground: view.foreground
         fontFamily: view.fontFamily
         tooltipText: "Alt+3"
@@ -242,12 +253,20 @@ FocusScope {
         onClicked: view.updater.act()
       }
       Ui.Button {
-        visible: view.ui.tab === "done" && view.store && view.store.doneCount > 0
+        visible: view.ui.tab === "done" && !view.ui.searching && view.store && view.store.doneCount > 0
         iconText: ""
         text: "Clear done"
         foreground: view.foreground
         fontFamily: view.fontFamily
         onClicked: view.store.clearDone()
+      }
+      Ui.Button {
+        iconText: "\uf002"
+        selected: view.ui.searching
+        foreground: view.foreground
+        fontFamily: view.fontFamily
+        tooltipText: "Search all tasks (Ctrl+K)"
+        onClicked: view.send({ type: "search" })
       }
       Ui.Button {
         visible: view.syncClient !== null
@@ -276,8 +295,28 @@ FocusScope {
       }
     }
 
+    Ui.TextField {
+      id: searchInput
+      Layout.fillWidth: true
+      visible: view.ui.searching
+      placeholderText: "Search all tasks, also done ones"
+      foreground: view.foreground
+      accent: view.accent
+      font.family: view.fontFamily
+      font.pixelSize: Style.font.body
+      onTextEdited: {
+        view.send({ type: "typed" })
+        flick.contentY = 0
+      }
+      // Before the field's own keys, so a shortcut never edits the text.
+      Keys.onPressed: function(event) {
+        if (view.key(event, "search")) event.accepted = true
+      }
+    }
+
     RowLayout {
       Layout.fillWidth: true
+      visible: !view.ui.searching
       spacing: Style.spacing.controlGap
 
       Ui.TextField {
@@ -355,7 +394,7 @@ FocusScope {
     ScrollView {
       Layout.fillWidth: true
       Layout.preferredHeight: Math.min(Math.max(newDescription.implicitHeight, Style.space(64)), Style.space(160))
-      visible: view.ui.describing
+      visible: view.ui.describing && !view.ui.searching
 
       TextBox {
         id: newDescription
@@ -436,7 +475,8 @@ FocusScope {
         wrapMode: Text.Wrap
         visible: view.rows.length === 0 && !!view.store && view.store.ready
         textFormat: Text.PlainText
-        text: view.ui.tab === "focus" ? "Nothing starred, due, or started."
+        text: view.ui.searching ? (searchInput.text.trim() === "" ? "Finds words in titles, descriptions, and checklists." : "Nothing found.")
+          : view.ui.tab === "focus" ? "Nothing starred, due, or started."
           : view.ui.tab === "open" ? "Nothing to do." : "Nothing done yet."
         color: view.dim
         font.family: view.fontFamily
@@ -573,10 +613,22 @@ FocusScope {
             font.pixelSize: Style.font.body
             font.strikeout: rowItem.done
           }
+          // Where the words are, when not in the title.
+          Text {
+            Layout.fillWidth: true
+            visible: text !== ""
+            textFormat: Text.PlainText
+            text: view.ui.searching && rowItem.task ? Tasks.searchExcerpt(rowItem.task, searchInput.text, Markdown.plain) : ""
+            elide: Text.ElideRight
+            color: view.dim
+            font.family: view.fontFamily
+            font.pixelSize: Style.font.caption
+          }
           Text {
             visible: rowItem.done
             textFormat: Text.PlainText
-            text: rowItem.done ? "Done at " + Tasks.timeOfDay(rowItem.task.doneAt) : ""
+            text: !rowItem.done ? "" : view.ui.searching ? "Done: " + Tasks.dayHeading(Tasks.dateKey(new Date(rowItem.task.doneAt)), view.store.today)
+              : "Done at " + Tasks.timeOfDay(rowItem.task.doneAt)
             color: view.dim
             font.family: view.fontFamily
             font.pixelSize: Style.font.caption

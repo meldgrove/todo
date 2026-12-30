@@ -11,6 +11,10 @@
     <string name="upcoming">Demnächst</string>
     <string name="no_date">Ohne Datum</string>
     <string name="someday">Irgendwann</string>
+    <string name="search">Suchen</string>
+    <string name="search_hint">Findet Wörter in Titeln, Beschreibungen und Checklisten.</string>
+    <string name="search_empty">Nichts gefunden.</string>
+    <string name="clear_search">Suche leeren</string>
     <string name="edit_description">Beschreibung bearbeiten</string>
     <string name="add_checklist">Checkliste</string>
     <string name="add_item">Punkt hinzufügen</string>

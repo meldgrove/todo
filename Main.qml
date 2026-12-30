@@ -59,7 +59,7 @@ Item {
       showWindow()
     } else {
       dropdownView = view
-      Qt.callLater(dropView.focusInput)
+      Qt.callLater(dropView.reset)
     }
   }
 

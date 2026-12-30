@@ -59,11 +59,11 @@ function fakeStore(tasks) {
 // TaskView, as far as the rules see it: the rows of the tab shown, the
 // typed task's text, whether a task is open.
 function view(surface, tasks = TASKS) {
-  const v = { surface, store: fakeStore(tasks), state: L.initial(surface), typed: "", description: "", taskOpen: false }
+  const v = { surface, store: fakeStore(tasks), state: L.initial(surface), typed: "", query: "", description: "", taskOpen: false }
   v.send = (event) => {
     const sections = v.state.tab === "focus" ? T.focusSections : v.state.tab === "open" ? T.openSections : T.doneSections
     const result = L.step(v.state, event, {
-      surface: v.surface, rows: T.rows(sections(v.store.tasks, TODAY)), typed: v.typed,
+      surface: v.surface, rows: T.rows(v.state.searching ? T.searchSections(v.store.tasks, TODAY, v.query) : sections(v.store.tasks, TODAY)), typed: v.typed,
       description: v.description, taskOpen: v.taskOpen, store: v.store
     })
     if (!result) return null
@@ -72,6 +72,7 @@ function view(surface, tasks = TASKS) {
     if (effects.openTask) v.taskOpen = true
     if (effects.hideTask) v.taskOpen = false
     if (effects.clearTyped) v.typed = v.description = ""
+    if (effects.clearSearch) v.query = ""
     return effects
   }
   v.key = (name, from = "title") => v.send({ type: "key", name, from })
@@ -115,6 +116,60 @@ test("Enter with nothing typed opens the selected task, only from the title fiel
   assert.equal(v.key("Enter"), null)
   v.typed = " "
   assert.deepEqual(v.key("Enter"), { openTask: "a" })
+})
+
+test("Ctrl+K searches all tasks, and Esc goes back step by step", () => {
+  for (const surface of ["window", "dropdown"]) {
+    const v = view(surface)
+    v.typed = "Half a task"
+    v.key("Down")
+    assert.deepEqual(v.key("Ctrl+K"), { hideTask: true, focus: "search", scrollTop: true })
+    assert.equal(v.state.selectedId, "")
+    v.query = "the"
+    // Enter opens the first one found, the arrow keys select.
+    assert.deepEqual(v.key("Enter", "search"), { openTask: "b" })
+    assert.deepEqual(v.key("Escape", "other"), { hideTask: true, focus: "search" })
+    v.key("Down", "search")
+    v.key("Down", "search")
+    assert.equal(v.state.selectedId, "d")
+    assert.deepEqual(v.key("Enter", "search"), { openTask: "d" })
+    // Again from an opened task: back to the search.
+    assert.deepEqual(v.key("Ctrl+K", "other"), { hideTask: true, focus: "search" })
+    v.key("Escape", "search")
+    assert.deepEqual([v.state.selectedId, v.state.searching], ["", true])
+    assert.deepEqual(v.key("Escape", "search"), { hideTask: true, focus: "new", scrollTop: true, clearSearch: true })
+    assert.deepEqual([v.state.searching, v.query, v.typed], [false, "", "Half a task"])
+  }
+  assert.equal(view("add").key("Ctrl+K"), null)
+})
+
+test("in a search, keys act on the selected task and never on the typed one", () => {
+  const v = view("window")
+  v.key("Ctrl+K")
+  v.query = "dentist"
+  assert.deepEqual(v.key("Ctrl+F", "search"), {})
+  assert.deepEqual(v.key("Ctrl+D", "search"), {})
+  assert.equal(v.state.newStarred, false)
+  assert.deepEqual(v.key("Enter", "search"), { openTask: "b" })
+  v.key("Escape", "other")
+  v.key("Ctrl+F", "search")
+  assert.equal(v.find("b").starred, true)
+  assert.equal(v.key("Ctrl+D", "search").picker.target, "b")
+  v.key("Ctrl+Enter", "search")
+  assert.equal(v.find("b").doneAt, NOW)
+})
+
+test("a tab or opening the drop-down again ends the search", () => {
+  const v = view("window")
+  v.key("Ctrl+K")
+  v.query = "x"
+  assert.deepEqual(v.send({ type: "tab", tab: "open" }), { clearSearch: true, scrollTop: true, hideTask: true, focus: "new" })
+  v.key("Ctrl+K")
+  v.key("Alt+3", "search")
+  assert.deepEqual([v.state.searching, v.state.tab], [false, "done"])
+  v.key("Ctrl+K")
+  assert.equal(v.send({ type: "reset" }).focus, "new")
+  assert.equal(v.state.searching, false)
 })
 
 test("typing in the typed task's title or description unselects the task", () => {

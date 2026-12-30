@@ -11,12 +11,14 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
@@ -59,6 +61,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -129,8 +132,19 @@ private fun ListScreen(app: TodoApp, list: TaskList, today: LocalDate, onOpen: (
     val status by app.sync.status.collectAsStateWithLifecycle()
     val resources = LocalResources.current
 
+    // null while not searching.
+    var search by rememberSaveable { mutableStateOf<String?>(null) }
+    val listState = rememberLazyListState()
+    val searchState = rememberLazyListState()
+
+    fun search(query: String?) {
+        search = query
+        searchState.requestScrollToItem(0)
+    }
+
     val open = remember(list.tasks, today) { list.tasks.openGroups(today) }
-    val done = remember(list.tasks) { list.tasks.filter { !it.open }.sortedByDescending { it.doneAt } }
+    val done = remember(list.tasks) { list.tasks.done() }
+    val found = remember(list.tasks, today, search) { search?.let { list.tasks.search(it, today) } }
     val focus = remember(list.tasks, today) { list.tasks.focusGroups(today) }
 
     fun tick(task: Task) {
@@ -143,18 +157,24 @@ private fun ListScreen(app: TodoApp, list: TaskList, today: LocalDate, onOpen: (
         }
     }
 
+    BackHandler(search != null) { search(null) }
     Scaffold(
         topBar = {
+            search?.let { query ->
+                SearchBar(query, onChange = ::search, onClose = { search(null) })
+                return@Scaffold
+            }
             TopAppBar(
                 title = { Text(stringResource(tab.title)) },
                 actions = {
+                    IconButton(onClick = { search("") }) { Icon(painterResource(R.drawable.ic_search), stringResource(R.string.search)) }
                     if (tab == Tab.DONE && done.isNotEmpty()) TextButton(onClick = { clearing = true }) { Text(stringResource(R.string.clear_done)) }
                     IconButton(onClick = onSync) { SyncIcon(status) }
                 },
             )
         },
         bottomBar = {
-            NavigationBar {
+            if (search == null) NavigationBar {
                 for (one in Tab.entries) {
                     val count = when (one) {
                         Tab.FOCUS -> focus.values.sumOf { it.size }
@@ -171,32 +191,33 @@ private fun ListScreen(app: TodoApp, list: TaskList, today: LocalDate, onOpen: (
             }
         },
         floatingActionButton = {
-            if (error != StoreError.UNREADABLE) FloatingActionButton(onClick = { adding = true }) { Icon(painterResource(R.drawable.ic_add), stringResource(R.string.add_task)) }
+            if (error != StoreError.UNREADABLE && search == null) FloatingActionButton(onClick = { adding = true }) { Icon(painterResource(R.drawable.ic_add), stringResource(R.string.add_task)) }
         },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
-        Column(Modifier.padding(padding).fillMaxSize()) {
+        Column(Modifier.padding(padding).consumeWindowInsets(padding).fillMaxSize()) {
             error?.let {
                 Text(
                     stringResource(if (it == StoreError.UNREADABLE) R.string.unreadable else R.string.not_saved),
                     Modifier.padding(horizontal = 16.dp, vertical = 8.dp), color = MaterialTheme.colorScheme.error,
                 )
             }
-            val sections = when (tab) {
+            val sections = if (found != null) listOf(stringResource(R.string.to_do) to found.open, stringResource(R.string.done) to found.done).filter { it.second.isNotEmpty() }
+            else when (tab) {
                 Tab.FOCUS -> focus.map { (group, tasks) -> title(group) to tasks }
                 Tab.OPEN -> open.map { (group, tasks) -> title(group) to tasks }
                 Tab.DONE -> done.groupBy { Instant.ofEpochMilli(it.doneAt!!).atZone(ZoneId.systemDefault()).toLocalDate() }.map { (day, tasks) -> dayLabel(day, today) to tasks }
             }
             if (sections.isEmpty()) {
                 Box(Modifier.fillMaxSize().padding(32.dp), Alignment.Center) {
-                    Text(stringResource(tab.empty), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(search?.let { if (it.isBlank()) R.string.search_hint else R.string.search_empty } ?: tab.empty), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             } else {
-                LazyColumn(contentPadding = PaddingValues(bottom = 88.dp)) {
+                LazyColumn(Modifier.imePadding(), if (search == null) listState else searchState, contentPadding = PaddingValues(bottom = 88.dp)) {
                     for ((title, tasks) in sections) {
-                        item(key = "section $title") { SectionTitle(title, late = tab != Tab.DONE && title == stringResource(R.string.overdue)) }
+                        item(key = "section $title") { SectionTitle(title, late = search == null && tab != Tab.DONE && title == stringResource(R.string.overdue)) }
                         items(tasks, key = { it.id }) { task ->
-                            TaskRow(task, today, onOpen = { onOpen(task.id) }, onTick = { tick(task) }, onStar = { app.edit { it.toggleStar(task.id) } })
+                            TaskRow(task, today, search?.let { remember(task, it) { task.searchExcerpt(it) } }.orEmpty(), onOpen = { onOpen(task.id) }, onTick = { tick(task) }, onStar = { app.edit { it.toggleStar(task.id) } })
                         }
                     }
                 }
@@ -225,6 +246,30 @@ private fun title(group: Group) = stringResource(
     },
 )
 
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SearchBar(query: String, onChange: (String) -> Unit, onClose: () -> Unit) {
+    val focus = remember { FocusRequester() }
+    val manager = LocalFocusManager.current
+    // Back from a task that was found, the keyboard stays closed.
+    var opened by rememberSaveable { mutableStateOf(false) }
+    TopAppBar(
+        navigationIcon = { BackButton(onClose) },
+        title = {
+            TextField(
+                query, onChange, Modifier.fillMaxWidth().focusRequester(focus), singleLine = true, colors = plainField(),
+                textStyle = MaterialTheme.typography.bodyLarge, placeholder = { Text(stringResource(R.string.search)) },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions { manager.clearFocus() },
+            )
+        },
+        actions = { if (query.isNotEmpty()) IconButton({ onChange("") }) { Icon(painterResource(R.drawable.ic_close), stringResource(R.string.clear_search)) } },
+    )
+    LaunchedEffect(Unit) {
+        if (!opened) focus.requestFocus()
+        opened = true
+    }
+}
+
 @Composable
 fun SectionTitle(text: String, late: Boolean = false) = Text(
     text,
@@ -234,12 +279,16 @@ fun SectionTitle(text: String, late: Boolean = false) = Text(
 )
 
 @Composable
-private fun TaskRow(task: Task, today: LocalDate, onOpen: () -> Unit, onTick: () -> Unit, onStar: () -> Unit) {
+private fun TaskRow(task: Task, today: LocalDate, excerpt: String, onOpen: () -> Unit, onTick: () -> Unit, onStar: () -> Unit) {
     val markDone = stringResource(R.string.mark_done)
     Row(Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(start = 4.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Checkbox(!task.open, { onTick() }, Modifier.semantics { contentDescription = "$markDone: ${task.text}" })
         Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
             Text(task.text, maxLines = 2, overflow = TextOverflow.Ellipsis, color = if (task.open) Color.Unspecified else MaterialTheme.colorScheme.onSurfaceVariant)
+            // Where the words of a search are, when not in the title.
+            if (excerpt.isNotEmpty()) {
+                Text(excerpt, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 // Once a task has started, only its due date matters.
                 task.startDate?.takeIf { task.open && it > today }?.let { Detail(startLabel(it, today)) }

@@ -148,6 +148,22 @@ function ended() {
   ])
 }
 
+function searches() {
+  const pick = random(13)
+  const words = ["Zahnärztin", "Straße", "STRASSE", "Crème", "Creme", "cre\u0300me", "İstanbul", "ΣΟΦΟΣ", "paper", "Papers", "a", "7", "🎉"]
+  const some = (n) => [...Array(1 + pick(n))].map(() => words[pick(words.length)])
+  const tasks = [...Array(40).keys()].map((i) => ({
+    id: `t${i}`, text: some(2).join(" "), description: pick(4) === 0 ? `- ${some(12).join(" ")} **${some(3).join(" ")}** [${words[pick(8)]}](https://x.org/${pick(2) ? "zahn" : "7"})` : some(4).join(pick(2) ? "\n" : " "), checklist: pick(3) ? {} : { a: `-1024 ${some(2).join(" ")}` },
+    start: null, due: pick(3) ? null : Tasks.addDays(TODAY, pick(9) - 4), repeat: null, starred: pick(6) === 0, createdAt: START + i, doneAt: pick(3) ? null : START + pick(9) * 1000
+  }))
+  const queries = ["", " ", "zahn", "strasse", "creme pap", "istanbul", "σοφος", "i\u0307", "7\ta", "ss a", "🎉", "x", ...[...Array(20)].map(() => some(3).join("\u00a0"))]
+  return { today: TODAY, tasks, queries: queries.map((query) => {
+    const found = Tasks.searchSections(tasks, TODAY, query)
+    const ids = (key) => (found.find((s) => s.key === key)?.tasks ?? []).map((t) => t.id)
+    return { query, open: ids("open"), done: ids("done"), excerpts: tasks.map((t) => Tasks.searchExcerpt(t, query, Markdown.plain)) }
+  }) }
+}
+
 function markdown() {
   const pick = random(11)
   const parts = ["*", "**", "***", "_", "__", "~~", "`", "``", "```", "\\", "[", "](", ")", "(", "https://x.org", "http://y.org/a_b", "mailto:a@b.org", "javascript:x", "![", "![a](https://x.org/a.png)", "[a](http://x.org)", " #", " ## ", "<", ">", "# ", "## ", "- ", "1. ", "[x] ", "> ", "---",
@@ -298,6 +314,7 @@ export function vectors(blobs) {
     checklists: checklists(),
     turns: turns(),
     markdown: markdown(),
+    searches: searches(),
     files: files(),
     crypto: { key: LIST_KEY, check: box.check, ids: ["t1", "demo5", "A_-z"].map((id) => [id, box.hubId(id)]), blobs },
     stories: [...[1, 2, 3, 4, 5, 6, 7, 8].map(story), ended()]

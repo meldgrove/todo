@@ -62,6 +62,9 @@ fun parseMarkdown(text: String): List<Line> {
     return out
 }
 
+/** One line without its marks, or as it is when nothing is left. */
+fun plainLine(line: String) = parseMarkdown(line).firstOrNull()?.spans.orEmpty().joinToString("") { it.text }.ifEmpty { line }
+
 /** Without the marks that may close a heading: "Title ##". */
 private fun headingText(text: String): String {
     val whole = text.trimEnd(' ', '\t')

@@ -800,6 +800,61 @@ function doneSections(tasks, today) {
   return sections
 }
 
+// ---- search -------------------------------------------------------------------
+
+// Upper and lower case, accents, and "ß" for "ss" make no difference.
+function fold(text) {
+  return text.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/ß/g, "ss")
+}
+
+function searchWords(query) {
+  return fold(query).split(/[ \t\r\n\u00a0]+/).filter(function(w) { return w !== "" })
+}
+
+function searchLines(task) {
+  return task.description.split("\n").concat(itemsOf(task).map(function(i) { return i.text }))
+}
+
+// Tasks with every word of the query, also as a part of a word, in the
+// title, the description, or the checklist. Open ones in the order of To do,
+// then done ones, the latest first; in both, those with all words in the
+// title come first.
+function searchSections(tasks, today, query) {
+  var words = searchWords(query)
+  if (words.length === 0) return []
+  function found(text) { return words.every(function(w) { return text.indexOf(w) >= 0 }) }
+  function pick(key, title, sections) {
+    var first = []
+    var others = []
+    sections.forEach(function(s) {
+      s.tasks.forEach(function(t) {
+        var says = fold(t.text)
+        if (found(says)) first.push(t)
+        else if (found(says + "\n" + fold(searchLines(t).join("\n")))) others.push(t)
+      })
+    })
+    return { key: key, title: title, tasks: first.concat(others) }
+  }
+  return [pick("open", "To do", openSections(tasks, today)), pick("done", "Done", doneSections(tasks, today))]
+    .filter(function(s) { return s.tasks.length > 0 })
+}
+
+// The line of the description or the checklist with the first word that the
+// title does not have, or "". A long one starts shortly before the word.
+// plain: takes the Markdown marks out of a line (markdown.js).
+function searchExcerpt(task, query, plain) {
+  var title = fold(task.text)
+  var word = searchWords(query).find(function(w) { return title.indexOf(w) < 0 })
+  if (word === undefined) return ""
+  var line = searchLines(task).find(function(l) { return fold(l).indexOf(word) >= 0 })
+  if (line === undefined) return ""
+  // The word may be in the marks, such as in the address of a link.
+  var says = fold(plain(line)).indexOf(word) >= 0 ? plain(line) : line
+  var at = fold(says).indexOf(word)
+  var start = at > 40 ? says.lastIndexOf(" ", at - 20) : -1
+  return (start > 0 ? "…" + says.substring(start + 1) : says).trim()
+}
+
 // Sections flattened into list rows: { kind: "header", title, count } and
 // { kind: "task", task }.
 function rows(sections) {

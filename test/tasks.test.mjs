@@ -34,6 +34,30 @@ test("date keys are local calendar days and reject impossible dates", () => {
   assert.equal(T.addMonths("2026-12-15", 1), "2027-01-15")
 })
 
+test("search finds every word in titles, descriptions, and checklists", () => {
+  const tasks = [
+    task({ id: "a", text: "Zahnärztin anrufen", description: "Nummer: 030\n**Straße** 5", due: "2026-11-20" }),
+    task({ id: "b", text: "Buy a present", checklist: { i1: "-1024 Cr\u00e8me br\u00fbl\u00e9e", i2: "x2048 Wrapping paper" }, starred: true }),
+    task({ id: "c", text: "Send the present", doneAt: NOW }),
+    task({ id: "d", text: "Paper", description: "for the present" })
+  ]
+  const find = (query) => plain(T.searchSections(tasks, TODAY, query)).map((s) => `${s.title}: ${s.tasks.map((t) => t.id)}`)
+  assert.deepEqual(find("PRESENT"), ["To do: b,d", "Done: c"])
+  assert.deepEqual(find("present paper"), ["To do: b,d"])
+  assert.deepEqual(find("paper"), ["To do: d,b"])
+  assert.deepEqual(find("zahnarztin"), ["To do: a"])
+  assert.deepEqual(find("strasse an"), ["To do: a"])
+  assert.deepEqual(find("cre\u0300me BRULEE"), ["To do: b"])
+  assert.deepEqual([find(""), find("  "), find("nothing")], [[], [], []])
+  const excerpt = (task, query) => T.searchExcerpt(task, query, (line) => line.replace(/\*|\]\(.*?\)|\[/g, ""))
+  assert.equal(excerpt(tasks[0], "zahn strasse"), "Stra\u00dfe 5")
+  assert.equal(excerpt(tasks[1], "paper"), "Wrapping paper")
+  assert.equal(excerpt(tasks[1], "present"), "")
+  const long = task({ text: "x", description: `${"word ".repeat(20)}and then **milk** [shop](https://milky.org)` })
+  assert.equal(excerpt(long, "milk"), "\u2026word word and then milk shop")
+  assert.match(excerpt(long, "milky"), /^\u2026.*https:\/\/milky\.org\)$/)
+})
+
 test("day differences ignore daylight saving changes", () => {
   // Berlin switches to summer time on 29 March 2026 and back on 25 October.
   assert.equal(T.daysBetween("2026-03-28", "2026-03-30"), 2)

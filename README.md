@@ -49,6 +49,7 @@ omarchy plugin remove simonmcschubert.todo
 | `Ctrl+R` | [Repeats](#repeating-tasks) the selected task, or the typed task when none is selected. |
 | `Ctrl+F` | Stars or unstars the selected task, or the typed task when none is selected. |
 | `Ctrl+Enter` | Finishes the selected or opened task and selects the next one. Under Done, it opens the task again. |
+| `Ctrl+K` | [Searches](#search) all tasks. Also the magnifying glass at the top. |
 | `Alt+1` / `Alt+2` / `Alt+3` | Focus / To do / Done, in the window. |
 | `Tab` / `Shift+Tab` in a task | Goes from the title to the [checklist](#checklists), the description, and back. |
 | `Ctrl+?` | All keyboard shortcuts (also the keyboard icon at the top). `Esc` closes them. |
@@ -76,6 +77,19 @@ the drop-down that does not belong in Focus goes to To do.
 To do is sorted into Starred, Overdue, Today, Tomorrow, Upcoming, No date, and
 [Someday](#someday).
 The calendar's first weekday follows Omarchy's language setting.
+
+### Search
+
+`Ctrl+K` searches open and done tasks, in the window and in the drop-down: in
+titles, descriptions, and checklists. A task has to have all the words, also
+as parts of words; upper and lower case and accents don't matter. When a word
+is not in the title, the line with it shows below.
+
+`Enter` opens the first task found, or the one selected with `Up` and `Down`.
+The other keys act on the selected task as in the list. `Esc` goes back to the
+search, and from there to the list.
+
+![Search](docs/search.png)
 
 ### Start dates
 
@@ -191,7 +205,8 @@ digest:
     01cb29da9d169173559a2020357d388e3f6c5356b84240da14e6d13645847e46
 
 The list has the same tabs as on Omarchy: Focus, To do, and Done. **+** adds a
-task, a tap opens one. For [sync](#sync), tap the cloud. While the app is
+task, a tap opens one, and the magnifying glass [searches](#search). For
+[sync](#sync), tap the cloud. While the app is
 open, changes arrive at once. While it is closed, it checks about every 15
 minutes, as Android allows; there is no permanent connection.
 
@@ -259,7 +274,7 @@ todo list
 
 Commands read and change the list on this device. `todo run` keeps it in sync
 until stopped, `todo sync` exchanges changes once, and `todo help` lists the
-rest. `todo show ID` numbers the items of a checklist, `todo check ID 1 2`
+rest. `todo search WORDS` finds tasks, `todo show ID` numbers the items of a checklist, `todo check ID 1 2`
 ticks them, and `--item TEXT` with `add` or `edit` adds one. To keep it in sync all the time, run it as a service: copy
 `sync/todo.service` to `~/.config/systemd/user/`, then
 
