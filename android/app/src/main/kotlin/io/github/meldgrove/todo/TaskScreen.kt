@@ -210,8 +210,10 @@ private fun DateButton(
         var shown by rememberSaveable { mutableStateOf(state.selectedDateMillis) }
         // The calendar has no other years.
         fun meant() = parseDate(typed, today)?.takeIf { it.year in DatePickerDefaults.YearRange }
+        fun someday() = onSomeday != null && isSomeday(typed)
         fun pick() {
             calendar = false
+            if (someday()) return onSomeday!!()
             state.selectedDateMillis?.let { onPick(Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate()) }
         }
         // A tapped day replaces the typed one.
@@ -235,7 +237,7 @@ private fun DateButton(
                     },
                     Modifier.fillMaxWidth().padding(8.dp), singleLine = true, colors = plainField(), textStyle = MaterialTheme.typography.bodyLarge,
                     placeholder = { Text(stringResource(R.string.type_date)) },
-                    keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Done), keyboardActions = KeyboardActions { if (typed.isBlank() || meant() != null) pick() },
+                    keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Done), keyboardActions = KeyboardActions { if (typed.isBlank() || someday() || meant() != null) pick() },
                 )
             })
         }

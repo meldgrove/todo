@@ -202,6 +202,10 @@ test("the todo command syncs a list", async () => {
   await run("two", ["sync"])
   assert.match(await run("two", ["list"]), /Starred\n.*Before sync \*$/)
   assert.match(await run("two", ["list", "--done"]), /x Water the plants/)
+  // Someday takes the star away, so --no-star has nothing left to do.
+  const later = await run("two", ["add", "Learn to sail", "--star"])
+  await run("two", ["edit", later, "--start", "someday", "--no-star"])
+  assert.match(await run("two", ["list"]), /Someday\n.*Learn to sail$/)
   assert.match(await run("two", ["leave"]), /no longer syncs/)
   assert.match(await run("one", ["devices"]), /this device/)
   assert.ok(readFileSync(join(work, "two/tasks.json"), "utf8").includes("Before"))

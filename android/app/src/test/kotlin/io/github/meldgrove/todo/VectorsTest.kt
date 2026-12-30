@@ -37,6 +37,8 @@ class VectorsTest {
         on.get("days").jsonArray.forEach { assertEquals("$it on $today", it.jsonArray[1].string(), parseDate(it.jsonArray[0].string()!!, today)?.toString()) }
     }
 
+    @Test fun someday() = list("someday").forEach { assertEquals("$it", it.jsonArray[1].isTrue(), isSomeday(it.jsonArray[0].string()!!)) }
+
     @Test fun stamps() = list("stamps").forEach { assertEquals(it.text("next"), nextStamp(it.text("clock"), it.get("now").long()!!, it.text("device"))) }
 
     @Test fun records() = list("records").forEach { assertEquals(it.toString(), it.get("valid").isTrue(), readRecord(it.get("record")) != null) }

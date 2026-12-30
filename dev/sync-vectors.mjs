@@ -176,6 +176,7 @@ export function vectors(blobs) {
     descriptions: descriptions.map((text) => [text, Tasks.cleanDescription(text)]),
     dates: dates.map((date) => [date, Tasks.isDateKey(date)]),
     typedDates: [TODAY, "2028-02-29", "2026-12-31"].map((today) => ({ today, days: typedDates.map((text) => [text, Tasks.parseDate(text, today)]) })),
+    someday: ["someday", "Some", " Irgendwann ", "som", "sometimes", "so", "", "4"].map((text) => [text, Tasks.parseStart(text, TODAY) === "someday"]),
     labels: [-400, -7, -2, -1, 0, 1, 2, 6, 7, 30, 400].map((n) => Tasks.addDays(TODAY, n)).map((due) => ({ due, today: TODAY, ...Tasks.dueInfo(due, TODAY) })),
     stamps: [["", START], [`${START}-0000-aaaaaaaa`, START + 1], [`${START}-0009-aaaaaaaa`, START], [`${START}-ffff-aaaaaaaa`, START - 5]]
       .map(([clock, now]) => ({ clock, now, device: "bbbbbbbb", next: Sync.nextStamp(clock, now, "bbbbbbbb") })),

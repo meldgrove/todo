@@ -124,7 +124,8 @@ const commands = {
       let next = Tasks.editTask(list, task.id, values.title ?? task.text, values.note ?? task.description)
       if (start !== undefined) next = Tasks.setStart(next, task.id, start)
       if (due !== undefined) next = Tasks.setDue(next, task.id, due)
-      if (values.star !== undefined && values.star !== task.starred) next = Tasks.toggleStar(next, task.id)
+      // Someday above may have taken the star away.
+      if (values.star !== undefined && values.star !== find(next, task.id).starred) next = Tasks.toggleStar(next, task.id)
       return next
     })
     await send()
