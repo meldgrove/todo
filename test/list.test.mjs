@@ -58,7 +58,7 @@ function fakeStore(tasks) {
       const t = T.findTask(store.tasks, id)
       return store.commit(T.editTask(store.tasks, id, text ?? t.text, description ?? t.description))
     },
-    drop(list, shown, id) { return store.commit(P.drop(store.tasks, list, shown, id, TODAY, NOW + 1)) },
+    drop(list, shown, id, folded) { return store.commit(P.drop(store.tasks, list, shown, id, TODAY, NOW + 1, folded)) },
     setParent(id, parent) { return store.commit(P.setParent(store.tasks, id, parent, NOW + 1)) },
     finishProject(id) { return store.commit(P.finishProject(store.tasks, id, NOW)) },
     remove(id) { return store.commit(P.remove(store.tasks, id)) }

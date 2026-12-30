@@ -166,7 +166,7 @@ test("a day at the end of a title is offered", () => {
 })
 
 const sidebar = (tasks) => plain(P.places(tasks)).map((p) => (p.inArea ? "- " : "") + p.task.id)
-const drop = (tasks, list, shown, id) => P.drop(tasks, list, shown, id, TODAY, NOW + 1000)
+const drop = (tasks, list, shown, id, folded = []) => P.drop(tasks, list, shown, id, TODAY, NOW + 1000, folded)
 
 test("a dragged row goes below the same row when the list changed meanwhile", () => {
   const three = [task("a"), task("b"), task("c")]
@@ -193,8 +193,16 @@ test("a project dragged in the sidebar stays below the same row when another dev
 
 test("a project dropped below a folded area goes after the projects it hides", () => {
   const places = [project("trip"), area("home"), project("attic", { parent: "home" }), project("shed", { parent: "home" }), area("work")]
-  assert.deepEqual(sidebar(drop(places, "sidebar", ["home", "trip", "work"], "trip")), ["home", "- attic", "- shed", "- trip", "work"])
+  assert.deepEqual(sidebar(drop(places, "sidebar", ["home", "trip", "work"], "trip", ["home"])), ["home", "- attic", "- shed", "- trip", "work"])
   assert.deepEqual(sidebar(drop(places, "sidebar", ["home", "trip", "attic", "shed", "work"], "trip")), ["home", "- trip", "- attic", "- shed", "work"])
+  // The project shown stays visible in a folded area. Let go where it was, it stays there.
+  const inside = drop(places, "sidebar", ["home", "trip", "attic", "shed", "work"], "trip")
+  assert.equal(drop(inside, "sidebar", ["home", "trip", "work"], "trip", ["home"]), inside)
+})
+
+test("a project dropped below an open area is the first there, also when another device just added one", () => {
+  const places = [project("trip"), area("home"), project("new", { parent: "home" })]
+  assert.deepEqual(sidebar(drop(places, "sidebar", ["home", "trip"], "trip")), ["home", "- trip", "- new"])
 })
 
 test("one step up or down passes only what the row may change places with", () => {

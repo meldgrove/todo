@@ -140,7 +140,7 @@ class VectorsTest {
             assertEquals(at, ids("up"), places.stepped(list, id, -1, today))
             assertEquals(at, ids("down"), places.stepped(list, id, 1, today))
             val changed = tasks(step.get("changed")).associateBy { it.id }
-            val next = tasks.drop(list, ids("shown")!!, id, today, step.get("now").long()!!)
+            val next = tasks.drop(list, ids("shown")!!, id, today, step.get("now").long()!!, ids("folded")!!.toSet())
             assertEquals(at, tasks.map { changed[it.id] ?: it }, next)
             tasks = step.get("removed").string()?.let(next::remove) ?: next
         }

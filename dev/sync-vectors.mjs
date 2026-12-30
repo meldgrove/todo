@@ -284,13 +284,13 @@ function drops() {
     shown.splice(shown.indexOf(id), 1)
     shown.splice(pick(shown.length + 1), 0, id)
     // A folded area hides its projects.
-    const folded = list === "sidebar" && pick(3) === 0 ? `t${pick(3)}` : null
-    const seen = shown.filter((key) => key === id || !folded || Tasks.findTask(tasks, key)?.parent !== folded)
-    const next = plain(Places.drop(tasks, list, seen, id, TODAY, now))
+    const folded = list === "sidebar" && pick(3) === 0 ? [`t${pick(3)}`] : []
+    const seen = shown.filter((key) => key === id || !folded.includes(Tasks.findTask(tasks, key)?.parent))
+    const next = plain(Places.drop(tasks, list, seen, id, TODAY, now, folded))
     const was = new Map(tasks.map((t) => [t.id, JSON.stringify(t)]))
     const removed = pick(8) ? null : `t${3 + pick(37)}`
     steps.push(plain({
-      list, shown: seen, id, now, changed: next.filter((t) => was.get(t.id) !== JSON.stringify(t)),
+      list, shown: seen, folded, id, now, changed: next.filter((t) => was.get(t.id) !== JSON.stringify(t)),
       up: Places.stepped(tasks, list, id, -1, TODAY), down: Places.stepped(tasks, list, id, 1, TODAY), removed
     }))
     past.unshift(removed ? plain(Places.remove(next, removed)) : next)

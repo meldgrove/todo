@@ -293,8 +293,10 @@ function rowsAround(tasks, list, t, today) {
 // Puts a row where it was let go. shown: the ids of the rows as they were on
 // the screen then, with this one in its new place; what is no id is ignored.
 // The list may have changed since, also on another device: the row goes below
-// the same row, or the next one above that is still there.
-function drop(tasks, list, shown, id, today, now) {
+// the same row, or the next one above that is still there. When that is the
+// one it is below already, it stays. folded: the ids of the areas folded up in
+// the sidebar; below one is after the projects it hides.
+function drop(tasks, list, shown, id, today, now, folded) {
   var t = Tasks.findTask(tasks, id)
   var rows = t ? rowsAround(tasks, list, t, today) : []
   var from = rows.indexOf(t)
@@ -302,10 +304,11 @@ function drop(tasks, list, shown, id, today, now) {
   var others = rows.filter(function(r) { return r !== t })
   var to = 0
   for (var i = shown.indexOf(id) - 1; i >= 0 && to === 0; i--) to = others.findIndex(function(r) { return r.id === shown[i] }) + 1
-  // Below an area that is folded up: after the projects it hides.
-  if (to > 0 && others[to - 1].kind === "area")
+  var was = from
+  while (was > 0 && shown.indexOf(others[was - 1].id) < 0) was--
+  if (to === was) return tasks
+  if (to > 0 && folded && folded.indexOf(others[to - 1].id) >= 0)
     while (to < others.length && others[to].kind === "project" && shown.indexOf(others[to].id) < 0) to++
-  if (to === from) return tasks
   if (list === "focus") return moveInFocus(tasks, id, to, today)
   var alike = function(r) { return r && r.kind === t.kind ? r.id : null }
   var above = others.slice(0, to).filter(function(r) { return r.kind !== t.kind }).pop()

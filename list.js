@@ -700,7 +700,7 @@ function shownBy(state, ctx) {
 }
 
 function drop(r, list, shown, id, ctx) {
-  if (!ctx.store.drop(list, shown, id)) return false
+  if (!ctx.store.drop(list, shown, id, r.state.folded)) return false
   if (list === r.state.list) r.effects.reveal = id
   return true
 }

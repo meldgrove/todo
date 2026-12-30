@@ -92,7 +92,7 @@ fun Sidebar(app: TodoApp, home: Home, drawer: Drawer, places: Places, today: Loc
     ScrollWhileDragging(reorder)
     LaunchedEffect(drawer.under) { if (drawer.under != null) haptic.performHapticFeedback(HapticFeedbackType.SegmentTick) }
 
-    fun drop(order: List<SidebarPlace>, at: Int) = app.edit { it.drop(SIDEBAR, order.map { row -> row.task.id }, order[at].task.id, today, System.currentTimeMillis()) }
+    fun drop(order: List<SidebarPlace>, at: Int) = app.edit { it.drop(SIDEBAR, order.map { row -> row.task.id }, order[at].task.id, today, System.currentTimeMillis(), folded.areas) }
 
     Column(Modifier.fillMaxHeight().systemBarsPadding().padding(horizontal = 10.dp)) {
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), list, verticalArrangement = Arrangement.Bottom) {

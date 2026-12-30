@@ -244,9 +244,10 @@ private fun Places.rowsAround(list: String, task: Task, today: LocalDate): List<
 
 /**
  * Puts a row where it was let go. shown: the ids of the rows as they were on the screen then, with this one in its new place; what is no id
- * is ignored. The list may have changed since, also on another device: the row goes below the same row, or the next one above that is still there.
+ * is ignored. The list may have changed since, also on another device: the row goes below the same row, or the next one above that is still
+ * there. When that is the one it is below already, it stays. folded: the areas folded up in the sidebar; below one is after the projects it hides.
  */
-fun List<Task>.drop(list: String, shown: List<String>, id: String, today: LocalDate, now: Long): List<Task> {
+fun List<Task>.drop(list: String, shown: List<String>, id: String, today: LocalDate, now: Long, folded: Set<String> = emptySet()): List<Task> {
     val places = Places(this)
     val task = places[id] ?: return this
     val rows = places.rowsAround(list, task, today)
@@ -254,9 +255,8 @@ fun List<Task>.drop(list: String, shown: List<String>, id: String, today: LocalD
     if (from < 0) return this
     val others = rows - task
     var to = shown.takeWhile { it != id }.asReversed().firstNotNullOfOrNull { above -> others.indexOfFirst { it.id == above }.takeIf { it >= 0 } }?.plus(1) ?: 0
-    // Below an area that is folded up: after the projects it hides.
-    if (others.getOrNull(to - 1)?.kind == Kind.AREA) while (others.getOrNull(to)?.let { it.kind == Kind.PROJECT && it.id !in shown } == true) to++
-    if (to == from) return this
+    if (to == others.take(from).indexOfLast { it.id in shown } + 1) return this
+    if (others.getOrNull(to - 1)?.id in folded) while (others.getOrNull(to)?.let { it.kind == Kind.PROJECT && it.id !in shown } == true) to++
     if (list == View.FOCUS.key) return moveInFocus(id, to, today)
     fun alike(at: Int) = others.getOrNull(at)?.takeIf { it.kind == task.kind }?.id
     val above = others.take(to).lastOrNull { it.kind != task.kind }
