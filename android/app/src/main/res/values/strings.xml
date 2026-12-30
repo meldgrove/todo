@@ -12,7 +12,7 @@
     <string name="upcoming">Upcoming</string>
     <string name="no_date">No date</string>
     <string name="next_monday">Next Monday</string>
-    <string name="focus_empty">Nothing starred or due today</string>
+    <string name="focus_empty">Nothing starred or due</string>
     <string name="to_do_empty">No open tasks</string>
     <string name="done_empty">Nothing done yet</string>
     <string name="add_task">Add task</string>

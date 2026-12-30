@@ -35,7 +35,7 @@ FocusScope {
       { keys: ["Ctrl+D"], text: "Due date of the selected or typed task" },
       { keys: ["Ctrl+F"], text: "Star or unstar the selected or typed task" }
     ].concat(inWindow ? [
-      { keys: ["Alt+1"], text: "Focus: starred and due today" },
+      { keys: ["Alt+1"], text: "Focus: starred, overdue, and due today" },
       { keys: ["Alt+2"], text: "To do" },
       { keys: ["Alt+3"], text: "Done" }
     ] : []).concat([

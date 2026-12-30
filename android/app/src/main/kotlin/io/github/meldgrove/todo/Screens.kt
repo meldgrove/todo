@@ -136,7 +136,7 @@ private fun ListScreen(app: TodoApp, list: TaskList, today: LocalDate, onOpen: (
 
     val open = remember(list.tasks, today) { list.tasks.openGroups(today) }
     val done = remember(list.tasks) { list.tasks.filter { !it.open }.sortedByDescending { it.doneAt } }
-    val focus = open.filterKeys { it == Group.STARRED || it == Group.TODAY }
+    val focus = remember(list.tasks, today) { list.tasks.focusGroups(today) }
 
     fun tick(task: Task) {
         app.edit { it.setDone(task.id, task.open, System.currentTimeMillis()) }
@@ -199,7 +199,7 @@ private fun ListScreen(app: TodoApp, list: TaskList, today: LocalDate, onOpen: (
             } else {
                 LazyColumn(contentPadding = PaddingValues(bottom = 88.dp)) {
                     for ((title, tasks) in sections) {
-                        item(key = "section $title") { SectionTitle(title, late = tab == Tab.OPEN && title == stringResource(R.string.overdue)) }
+                        item(key = "section $title") { SectionTitle(title, late = tab != Tab.DONE && title == stringResource(R.string.overdue)) }
                         items(tasks, key = { it.id }) { task ->
                             TaskRow(task, today, onOpen = { onOpen(task.id) }, onTick = { tick(task) }, onStar = { app.edit { it.toggleStar(task.id) } })
                         }

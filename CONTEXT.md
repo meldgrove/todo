@@ -11,8 +11,8 @@ The words the code, the tests, and the README use for To Do's parts.
 - **Surface**: where the list shows: the **window** (all tabs), the
   **drop-down** (only Focus), or **quick add** (only the field for a new
   task, no list). The drop-down and quick add are one view.
-- **Tab**: **Focus** (open tasks that are starred or due today), **To do**
-  (`open`), and **Done**.
+- **Tab**: **Focus** (open tasks that are starred, overdue, or due today),
+  **To do** (`open`), and **Done**.
 - **Typed task**: the task being written in the field at the top, with its
   own due date, star, and description, until it is added.
 - **Selected task**: the task picked in the list with Up and Down. Ctrl+D and
