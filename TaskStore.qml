@@ -3,9 +3,10 @@ import Quickshell
 import Quickshell.Io
 import "tasks.js" as Tasks
 import "places.js" as Places
-import "sync.js" as Sync
+import "tasksfile.js" as TasksFile
 
 // Loads and saves the task list. The drop-down and the window share one store.
+// What a change does to the list is up to tasksfile.js.
 Item {
   id: store
   visible: false
@@ -83,32 +84,24 @@ Item {
 
   function apply(text, exists) {
     if (ready && error === "" && text === lastText) return
-    var result = Tasks.parseStore(text)
+    var result = TasksFile.read(text)
     // Another program emptied the file and may still be about to write it.
-    if (exists && tasks.length > 0 && text.trim() === "") result = { ok: false, error: "empty" }
+    if (exists && tasks.length > 0 && text.trim() === "") result = { content: null, error: "empty" }
     ready = true
-    if (!result.ok) {
+    if (!result.content) {
       // Never overwrite a file this version cannot read.
       fail("unreadable-file", "Can't read " + filePath + " (" + result.error + "). Changes are not saved until the file is fixed or moved away.", result.error)
       return
     }
-    var file = result.sync ? Sync.readState(result.sync, result.tasks) : { tasks: result.tasks, sync: null }
-    if (!file) {
-      fail("unreadable-file", "Can't read " + filePath + " (sync state is not valid). Changes are not saved until the file is fixed or moved away.", "sync state")
-      return
-    }
-    var first = !loaded
+    var next = TasksFile.takeOver(loaded ? content() : null, result.content, Date.now())
     loaded = true
     error = ""
-    if (first || !sync) {
+    if (next === result.content) {
       lastText = text
-      tasks = file.tasks
-      sync = file.sync
+      show(next)
       return
     }
-    // The file changed outside To Do: take over what is newer in it.
-    var adopted = Sync.adopt(tasks, sync, file, Date.now())
-    save(adopted.tasks, adopted.sync)
+    save(next)
     changedHere()
   }
 
@@ -136,69 +129,68 @@ Item {
     }
   }
 
-  function commit(next) {
-    if (!ready || error !== "" || next === tasks) return false
-    save(next, sync ? Sync.changed(tasks, next, sync, Date.now()) : null)
-    changedHere()
-    return true
+  // As in tasksfile.js.
+  function content() { return { tasks: tasks, sync: sync } }
+
+  function show(next) {
+    if (next.tasks !== tasks) tasks = next.tasks
+    sync = next.sync
   }
 
-  function save(nextTasks, nextSync) {
-    var text = Tasks.serialize(nextTasks, nextSync)
+  function save(next) {
+    var text = TasksFile.write(next)
     lastText = text
-    if (nextTasks !== tasks) tasks = nextTasks
-    sync = nextSync
+    show(next)
     file.setText(text)
   }
 
-  // Changes that sync makes: change({ tasks, sync }) returns the new ones.
-  // Returns whether they were saved.
-  function syncStep(action, change) {
-    return run(action, function() {
+  // One of TasksFile.CHANGES. Returns whether anything changed.
+  function change(name, args) {
+    return run(name, function() {
       if (!ready || error !== "") return false
-      var next = change({ tasks: tasks, sync: sync })
-      if (next.tasks !== tasks || next.sync !== sync) save(next.tasks, next.sync)
+      var now = content()
+      var next = TasksFile.change(now, name, args, { now: Date.now(), today: today, random: Math.random() })
+      if (next === now) return false
+      save(next)
+      changedHere()
+      return true
+    })
+  }
+
+  // A message about the hub (TasksFile.receive). Returns false when the store
+  // refuses changes, so what it says is not saved.
+  function receive(message) {
+    return run("sync-" + message.event, function() {
+      if (!ready || error !== "") return false
+      var now = content()
+      var next = TasksFile.receive(now, message)
+      if (next !== now) save(next)
       return true
     })
   }
 
   // draft: as for Tasks.addTask, also for areas, projects, and headings.
   // Returns the new one's id, or "" when nothing was added.
-  function add(draft) {
-    return run("add", function() {
-      var next = Tasks.addTask(tasks, draft, Date.now(), Math.random())
-      return next !== tasks && commit(next) ? next[0].id : ""
-    })
-  }
-  function setDone(id, done) { return run("setDone", function() { return commit(Tasks.setDone(tasks, id, done, Date.now(), sync ? sync.deleted : null)) }) }
-  function toggleStar(id) { return run("toggleStar", function() { return commit(Tasks.toggleStar(tasks, id)) }) }
-  function setDue(id, due) { return run("setDue", function() { return commit(Tasks.setDue(tasks, id, due)) }) }
-  function setStart(id, start) { return run("setStart", function() { return commit(Tasks.setStart(tasks, id, start)) }) }
-  function setRepeat(id, repeat) { return run("setRepeat", function() { return commit(Tasks.setRepeat(tasks, id, repeat)) }) }
+  function add(draft) { return change("add", [draft]) ? tasks[0].id : "" }
   // text, description: null keeps what is stored.
-  function edit(id, text, description) {
-    return run("edit", function() {
-      var task = Tasks.findTask(tasks, id)
-      if (!task) return false
-      return commit(Tasks.editTask(tasks, id, text === null ? task.text : text, description === null ? task.description : description))
-    })
-  }
+  function edit(id, text, description) { return change("edit", [id, text, description]) }
+  function setDone(id, done) { return change("setDone", [id, done]) }
+  function toggleStar(id) { return change("toggleStar", [id]) }
+  function setDue(id, due) { return change("setDue", [id, due]) }
+  function setStart(id, start) { return change("setStart", [id, start]) }
+  function setRepeat(id, repeat) { return change("setRepeat", [id, repeat]) }
   // Item changes: the checklist of the task with this id. text: an item a line.
-  function addItems(id, text) {
-    return run("addItems", function() {
-      return commit(Tasks.addItems(tasks, id, text, Date.now(), Math.random(), Sync.removedItems(Tasks.findTask(tasks, id), sync)))
-    })
-  }
-  function editItem(id, item, text) { return run("editItem", function() { return commit(Tasks.editItem(tasks, id, item, text)) }) }
-  function tickItem(id, item, done) { return run("tickItem", function() { return commit(Tasks.tickItem(tasks, id, item, done)) }) }
-  function removeItem(id, item) { return run("removeItem", function() { return commit(Tasks.removeItem(tasks, id, item)) }) }
-  function moveItem(id, item, index) { return run("moveItem", function() { return commit(Tasks.moveItem(tasks, id, item, index)) }) }
-  function remove(id) { return run("remove", function() { return commit(Places.remove(tasks, id)) }) }
-  function clearDone() { return run("clearDone", function() { return commit(Places.clearDone(tasks)) }) }
+  function addItems(id, text) { return change("addItems", [id, text]) }
+  function editItem(id, item, text) { return change("editItem", [id, item, text]) }
+  function tickItem(id, item, done) { return change("tickItem", [id, item, done]) }
+  function removeItem(id, item) { return change("removeItem", [id, item]) }
+  function moveItem(id, item, index) { return change("moveItem", [id, item, index]) }
+  function remove(id) { return change("remove", [id]) }
+  function clearDone() { return change("clearDone", []) }
   // list, shown, folded: as in places.js.
-  function drop(list, shown, id, folded) { return run("drop", function() { return commit(Places.drop(tasks, list, shown, id, today, Date.now(), folded)) }) }
-  function setParent(id, parent) { return run("setParent", function() { return commit(Places.setParent(tasks, id, parent, Date.now())) }) }
-  function finishProject(id) { return run("finishProject", function() { return commit(Places.finishProject(tasks, id, Date.now())) }) }
+  function drop(list, shown, id, folded) { return change("drop", [list, shown, id, folded]) }
+  function setParent(id, parent) { return change("setParent", [id, parent]) }
+  function finishProject(id) { return change("finishProject", [id]) }
 
   function refreshToday() {
     var key = Tasks.dateKey(new Date())

@@ -16,6 +16,7 @@ const load = (name, imports) => {
 }
 const T = load("tasks.js", {})
 const P = load("places.js", { Tasks: T })
+const F = load("tasksfile.js", { Tasks: T, Places: P, Sync: load("sync.js", { Tasks: T }) })
 const L = load("list.js", { Tasks: T, Places: P })
 
 // Values from the script contexts have their prototypes.
@@ -37,31 +38,16 @@ const TASKS = [
   task({ id: "d", text: "Water the plants", due: TODAY, starred: true, createdAt: 4, doneAt: NOW - 1000 })
 ]
 
-// TaskStore's operations over tasks.js and places.js.
+// TaskStore without the file: the same changes.
 function fakeStore(tasks) {
-  const store = {
-    tasks, today: TODAY,
-    commit(next) {
-      if (next === store.tasks) return false
-      store.tasks = next
-      return true
-    },
-    add(draft) {
-      return store.commit(T.addTask(store.tasks, draft, NOW, 0.5)) ? store.tasks[0].id : ""
-    },
-    setDone(id, done) { return store.commit(T.setDone(store.tasks, id, done, NOW)) },
-    toggleStar(id) { return store.commit(T.toggleStar(store.tasks, id)) },
-    setStart(id, start) { return store.commit(T.setStart(store.tasks, id, start)) },
-    setDue(id, due) { return store.commit(T.setDue(store.tasks, id, due)) },
-    setRepeat(id, repeat) { return store.commit(T.setRepeat(store.tasks, id, repeat)) },
-    edit(id, text, description) {
-      const t = T.findTask(store.tasks, id)
-      return store.commit(T.editTask(store.tasks, id, text ?? t.text, description ?? t.description))
-    },
-    drop(list, shown, id, folded) { return store.commit(P.drop(store.tasks, list, shown, id, TODAY, NOW + 1, folded)) },
-    setParent(id, parent) { return store.commit(P.setParent(store.tasks, id, parent, NOW + 1)) },
-    finishProject(id) { return store.commit(P.finishProject(store.tasks, id, NOW)) },
-    remove(id) { return store.commit(P.remove(store.tasks, id)) }
+  const store = { tasks, sync: null, today: TODAY }
+  for (const name of Object.keys(F.CHANGES)) {
+    store[name] = (...args) => {
+      const next = F.change(store, name, args, { now: NOW, today: TODAY, random: 0.5 })
+      if (next === store) return name === "add" ? "" : false
+      Object.assign(store, next)
+      return name === "add" ? store.tasks[0].id : true
+    }
   }
   return store
 }

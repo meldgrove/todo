@@ -1,6 +1,6 @@
 // Keeps the tasks file of this device in sync with the hub.
 import { watch } from "node:fs"
-import { Sync } from "./engine.mjs"
+import { Sync, TasksFile } from "./engine.mjs"
 import { HubConnection } from "./hub.mjs"
 
 const BATCH = 200
@@ -21,27 +21,25 @@ export class Device {
       // by one from before sync: then welcome starts one.
       position: () => ({ epoch: this.sync?.epoch ?? "", cursor: this.sync?.cursor ?? 0 }),
       state: (name) => this.onState(name),
-      welcome: (epoch) => this.step((s) => ({ ...s, sync: Sync.connected(s.sync ?? Sync.start(s.tasks, config.device), epoch) })),
-      changes: (changes) => this.step((s) => Sync.merge(s.tasks, s.sync, changes)),
+      welcome: (epoch) => this.receive({ event: "welcome", epoch, device: config.device }),
+      changes: (changes) => this.receive({ event: "changes", changes }),
       ready: () => this.step((s) => s, true),
-      pushed: (acks, changes) => this.step((s) => {
-        const merged = Sync.merge(s.tasks, s.sync, changes)
-        return { tasks: merged.tasks, sync: Sync.sent(merged.tasks, merged.sync, acks) }
-      }, true)
+      pushed: (acks, changes) => this.receive({ event: "pushed", acks, changes }, true)
     })
     this.sync = sync
   }
 
   step(change, thenPush = false) {
     this.queue = this.queue.then(async () => {
-      const after = await this.files.update((state) => {
-        const { tasks, sync } = change(state)
-        return { tasks, sync }
-      })
+      const after = await this.files.update(change)
       this.sync = after.sync
       if (thenPush) this.push(after)
     }).catch(this.onError)
     return this.queue
+  }
+
+  receive(message, thenPush) {
+    return this.step((s) => TasksFile.receive(s, message), thenPush)
   }
 
   push({ tasks, sync }) {

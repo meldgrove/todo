@@ -436,6 +436,9 @@ Tests: `node --test test/*.test.mjs`, and in `hub/` after `npm ci`: `npm test`.
 - `tasks.js`: task logic (storage format, sorting, dates).
 - `places.js`: areas, projects, and headings: what each list shows, the order
   made by hand, moving, finishing, and deleting.
+- `tasksfile.js`: what the tasks file holds, tasks and the state of sync
+  together, and how a person, the hub, or another program changes it. The app
+  and the `todo` command share it.
 - `sync.js`, `sync/`, `hub/`: sync, see [docs/sync.md](docs/sync.md). In the
   app, `SyncClient.qml` keeps the store in sync and `SyncBox.qml` is the box
   behind the cloud. For a hub on this computer, copy `hub/.dev.vars.example`

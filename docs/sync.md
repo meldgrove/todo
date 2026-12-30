@@ -7,7 +7,8 @@ encrypted records on and keeps the latest one of every task, so devices never
 have to be online at the same time.
 
 - `sync.js`: the rules below, without network. The Omarchy app and the `todo`
-  command load this file. Other implementations (`android/`) are tested
+  command use it through `tasksfile.js`, which says what each message of the
+  hub does to the tasks file. Other implementations (`android/`) are tested
   against `test/sync-vectors.json`, which `dev/sync-vectors.mjs` writes.
 - `sync/`: encryption, the connection, and the `todo` command, in Node.js
   without dependencies. `sync/bridge.mjs` connects the Omarchy app, which

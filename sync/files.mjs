@@ -4,7 +4,7 @@
 import { chmodSync, closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
-import { Sync, Tasks } from "./engine.mjs"
+import { TasksFile } from "./engine.mjs"
 
 const LOCK_WAIT = 5_000
 // A command holds the lock for milliseconds; an older one was left behind.
@@ -59,12 +59,9 @@ export class Files {
 
   // { tasks, sync }; sync is null before this device joined a hub.
   read() {
-    const file = Tasks.parseStore(readOr(this.tasksFile, ""))
-    if (!file.ok) throw new Error(`Can't read ${this.tasksFile} (${file.error}).`)
-    if (!file.sync) return { tasks: file.tasks, sync: null }
-    const state = Sync.readState(file.sync, file.tasks)
-    if (!state) throw new Error(`Can't read ${this.tasksFile} (sync state is not valid).`)
-    return state
+    const { content, error } = TasksFile.read(readOr(this.tasksFile, ""))
+    if (!content) throw new Error(`Can't read ${this.tasksFile} (${error}).`)
+    return content
   }
 
   // change({ tasks, sync }) returns the new { tasks, sync }, or the same to
@@ -74,7 +71,7 @@ export class Files {
     try {
       const before = this.read()
       const after = change(before)
-      if (after.tasks !== before.tasks || after.sync !== before.sync) replaceFile(this.tasksFile, Tasks.serialize(after.tasks, after.sync))
+      if (after !== before) replaceFile(this.tasksFile, TasksFile.write(after))
       return after
     } finally {
       rmSync(this.lockFile, { force: true })
@@ -83,10 +80,7 @@ export class Files {
 
   // A change made by a person on this device: change(tasks, sync).
   edit(change) {
-    return this.update(({ tasks, sync }) => {
-      const next = change(tasks, sync)
-      return { tasks: next, sync: sync ? Sync.changed(tasks, next, sync, Date.now()) : null }
-    })
+    return this.update((content) => TasksFile.edit(content, change(content.tasks, content.sync), Date.now()))
   }
 
   async lock() {
