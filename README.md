@@ -187,7 +187,7 @@ omarchy-shell shell summon meldgrove.todo window   # window
 
 ## Android
 
-<img src="docs/android.png" alt="The list on Android" width="280">
+![Focus, the sidebar, and a project on Android](docs/android.png)
 
 For Android 12 and newer. The app has no ads, no tracking, no error reports,
 and needs no Google services. Install it with
@@ -204,9 +204,28 @@ digest:
 
     01cb29da9d169173559a2020357d388e3f6c5356b84240da14e6d13645847e46
 
-The list has the same tabs as on Omarchy: Focus, To do, and Done. **+** adds a
-task, a tap opens one, and the magnifying glass [searches](#search). For
-[sync](#sync), tap the cloud. While the app is
+The app opens on Focus, with everything you tap at the bottom. The sidebar
+with the other lists, areas, and projects lies behind the list:
+
+| | |
+| --- | --- |
+| Tap the menu button | Opens the sidebar. Back does too, from any list. |
+| Hold the menu button and slide | Goes to the list you let go on, in one movement. |
+| Swipe a task left | Plans it for tomorrow in Focus, for today in every other list. |
+| Swipe a task right | Picks any day: tap one or [type it](#typed-dates). |
+| Hold a task | Selects it. Tap others to plan, move, finish, or delete them together. |
+| Hold a task and move | Drags it to another place, in a project also to another heading. |
+| Tap a task | Opens it in its place in the list. A tap beside it or Back closes it. |
+| Tap a day under Upcoming | Adds a task for that day. |
+| **+** | Adds a task to the list you are in. When the title ends with a day, as in "Buy milk friday", a button offers it. |
+
+A message says what a swipe did, with **Undo**. Planning a task for a day after its
+due date moves the due date along, and only planning it for today keeps its star.
+In the sidebar, hold a project to drag it to another place or area. On a wide
+screen, the sidebar stays open. Text shared from another app becomes a new
+task.
+
+For [sync](#sync), open the sidebar and tap **Sync**. While the app is
 open, changes arrive at once. While it is closed, it checks about every 15
 minutes, as Android allows; there is no permanent connection.
 
@@ -256,8 +275,11 @@ The cloud also lists your devices, removes one, and stops syncing. It is
 crossed out while there is no connection.
 
 When two devices change the same task offline, each field (title,
-description, start date, due date, repeat, star, done) keeps its latest change. A deleted task stays
-deleted.
+description, dates, repeat, star, done, project, place in the list) keeps its
+latest change. A deleted task stays deleted.
+
+Update all your devices: one with a version from before areas and projects
+keeps syncing tasks, but does not show areas and projects.
 
 ### The todo command
 
@@ -269,12 +291,13 @@ git clone https://github.com/meldgrove/todo.git ~/.local/share/todo
 ln -s ~/.local/share/todo/sync/todo ~/.local/bin/todo
 todo join        # asks for the link another device shows
 todo add "Renew the certificate" --due tomorrow
-todo list
+todo add "Book the ferry" --in "Norway trip"
+todo list --focus
 ```
 
 Commands read and change the list on this device. `todo run` keeps it in sync
 until stopped, `todo sync` exchanges changes once, and `todo help` lists the
-rest. `todo search WORDS` finds tasks, `todo show ID` numbers the items of a checklist, `todo check ID 1 2`
+rest. `todo places` lists areas and projects, `todo search WORDS` finds tasks, `todo show ID` numbers the items of a checklist, `todo check ID 1 2`
 ticks them, and `--item TEXT` with `add` or `edit` adds one. To keep it in sync all the time, run it as a service: copy
 `sync/todo.service` to `~/.config/systemd/user/`, then
 
@@ -325,11 +348,10 @@ a moment later. When a program empties a file that had tasks, To Do keeps
 showing them, with an error, until the file has content again or is moved
 away.
 
-To Do saves the file in format version 4 since start dates were added. It
-reads all older versions; older versions of To Do refuse a version 4 file
-instead of dropping its start dates. Turning sync on saves the file from
-before as `tasks-before-sync.json`. Devices on an older version of To Do keep
-syncing; they just don't show start dates. The connection to the hub is in `sync.json`: it
+To Do saves the file in format version 5 since areas and projects were added.
+It reads all older versions; older versions of To Do refuse a version 5 file
+instead of dropping what they do not know. Turning sync on saves the file from
+before as `tasks-before-sync.json`. The connection to the hub is in `sync.json`: it
 holds keys, so do not share it. Restoring an old copy of `tasks.json` on a
 device that syncs does not undo newer changes.
 
@@ -380,8 +402,8 @@ Tests: `node --test test/*.test.mjs`, and in `hub/` after `npm ci`: `npm test`.
   each state shows. Tests: `test/update.test.mjs` (against real git
   repositories) and `test/updates.test.mjs`.
 
-- `android/`: the Android app, in Kotlin with Compose. `Tasks.kt` and
-  `Sync.kt` follow `tasks.js` and `sync.js`; both are tested against
+- `android/`: the Android app, in Kotlin with Compose. `Tasks.kt`,
+  `Places.kt`, and `Sync.kt` follow `tasks.js`, `places.js`, and `sync.js`; both are tested against
   `test/sync-vectors.json`, so after changing a rule, run
   `node dev/sync-vectors.mjs` and change the other side too. Build and test
   with JDK 21 and the Android SDK, in `android/`:
