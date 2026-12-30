@@ -280,7 +280,15 @@ test("a repeating task finished on two devices has one next task", () => {
   assert.deepEqual(content(a), content(b))
   assert.equal(b.task("t1-r2").text, "Water all plants")
 
-  // Opened and finished again: the deleted id is not used twice.
+  // Opened again on one of them, where nothing was changed since.
+  finish(a, "t1-r2", NOW + 2500)
+  finish(b, "t1-r2", NOW + 2600)
+  for (const d of [a, b, a]) hub.sync(d)
+  finish(a, "t1-r2", NOW + 2700, false)
+  for (const d of [a, b]) hub.sync(d)
+  assert.deepEqual(ids(b), ["t1", "t1-r2"])
+
+  // Opened and finished again: a deleted id is not used twice.
   const c = new Device("cccccccc")
   hub.sync(c)
   c.edit((t) => T.editTask(t, "t1-r2", "Water the plants", ""), NOW + 3000)
@@ -289,7 +297,7 @@ test("a repeating task finished on two devices has one next task", () => {
   assert.deepEqual(ids(c), ["t1", "t1-r2"])
   finish(c, "t1-r2", NOW + 6000)
   for (const d of [c, a, b]) hub.sync(d)
-  assert.deepEqual(ids(a), ["t1", "t1-r2", "t1-r4"])
+  assert.deepEqual(ids(a), ["t1", "t1-r2", "t1-r5"])
   assert.deepEqual(content(a), content(c))
 })
 
@@ -312,6 +320,16 @@ test("a repeating task finished by an older version goes on", () => {
   a.edit((t) => T.removeTask(t, "t1-r2"), NOW + 2000)
   for (const d of [a, b, a]) hub.sync(d)
   assert.deepEqual(plain(b.tasks.map((t) => t.id)), ["t1"])
+
+  // Also for a device that gets both changes at once.
+  const c = new Device("cccccccc")
+  c.edit(add("Feed the cat", "t2"), NOW)
+  c.edit((t) => T.setRepeat(t, "t2", "1d"), NOW + 1)
+  for (const d of [c, a]) hub.sync(d)
+  a.edit((t) => T.setDone(t, "t2", true, NOW + 3000, a.sync.deleted), NOW + 3000)
+  a.edit((t) => T.removeTask(t, "t2-r2"), NOW + 3001)
+  for (const d of [a, c, a]) hub.sync(d)
+  assert.deepEqual(plain(c.tasks.map((t) => t.id)).filter((id) => id.startsWith("t2")), ["t2"])
 })
 
 test("devices that edit and sync at random always end up equal", () => {

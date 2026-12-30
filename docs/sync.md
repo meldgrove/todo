@@ -40,7 +40,7 @@ Each field of a task (`text`, `description`, `start`, `due`, `repeat`,
   one (`t1`, `t1-r2`, `t1-r3`) and its fields get the earliest possible stamp,
   so two devices that finish the same task make the same next one, and any
   change to it wins. When a version without repeats finishes the task, the
-  next device that gets the change adds the next one.
+  next device that gets the change adds the next one, unless it was deleted.
 - **Newer versions may add fields**, as they did with `start` and
   `repeat`. A version that
   does not know a field keeps and returns it. After an update it uses what it

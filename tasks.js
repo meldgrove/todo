@@ -512,7 +512,8 @@ function setDone(tasks, id, done, now, deleted) {
   if (!next) return after
   var there = findTask(tasks, next.id)
   if (done) return there ? after : [next].concat(after)
-  return there && TASK_FIELDS.every(function(f) { return there[f] === next[f] }) ? removeTask(after, next.id) : after
+  // Finished on two devices, createdAt is from the one that was first.
+  return there && TASK_FIELDS.every(function(f) { return f === "createdAt" || there[f] === next[f] }) ? removeTask(after, next.id) : after
 }
 
 // A done task keeps its star and dates: the same list. A star or a due date

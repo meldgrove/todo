@@ -203,7 +203,8 @@ fun List<Task>.setDone(id: String, done: Boolean, now: Long, deleted: Set<String
     val next = nextTask(if (done) task.copy(doneAt = now) else task, nextId(id, deleted)) ?: return after
     val there = find { it.id == next.id }
     return if (done) if (there == null) listOf(next) + after else after
-    else if (there == next) after.remove(next.id) else after
+    // Finished on two devices, createdAt is from the one that was first.
+    else if (there?.copy(createdAt = next.createdAt) == next) after.remove(next.id) else after
 }
 
 fun List<Task>.remove(id: String) = if (any { it.id == id }) filter { it.id != id } else this

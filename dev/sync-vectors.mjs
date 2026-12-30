@@ -41,7 +41,7 @@ function story(seed) {
   const devices = ["aaaaaaaa", "bbbbbbbb", "cccccccc"].map((name, d) => {
     let tasks = []
     for (let i = 0; i < pick(4); i++) {
-      tasks = tasks.concat([{ id: `t${pick(6)}`, text: `Before ${pick(3)}`, description: "", start: pick(4) === 0 ? "2027-01-20" : null, due: null, repeat: pick(4) === 0 ? "1w" : null, starred: pick(2) === 1, createdAt: START - pick(5) * 1000, doneAt: pick(4) === 0 ? START - pick(3) * 1000 : null }])
+      tasks = tasks.concat([{ id: `t${pick(6)}`, text: `Before ${pick(3)}`, description: "", start: pick(4) === 0 ? "2027-01-20" : null, due: null, repeat: pick(2) === 0 ? "1w" : null, starred: pick(2) === 1, createdAt: START - pick(5) * 1000, doneAt: pick(4) === 0 ? START - pick(3) * 1000 : null }])
         .filter((t, n, all) => all.findIndex((o) => o.id === t.id) === n)
     }
     const sync = Sync.start(tasks, name)
@@ -82,6 +82,8 @@ function story(seed) {
       delete changes[0].record.fields.repeat
     }
     if (changes.length > 0 && pick(4) === 0 && changes[0].record.fields) changes[0].record.fields.color = [["red", 1.5, null, { a: true }][pick(4)], `${now}-0000-zzzzzzzz`]
+    // An older version finishes a task without adding the next one.
+    if (changes.length > 0 && pick(2) === 0 && changes[0].record.fields?.doneAt[0] === null) changes[0].record.fields.doneAt = [now, `${now}-0000-zzzzzzzz`]
     if (pick(6) === 0) changes.push({ seq: hub.seq, record: null })
     if (changes.length > 0 && pick(6) === 0) changes.push(changes[0])
     let merged = Sync.merge(devices[d].tasks, devices[d].sync, changes)
@@ -104,6 +106,20 @@ function story(seed) {
     record("sent", d, { acks }, { tasks: merged.tasks, sync: Sync.sent(merged.tasks, merged.sync, acks) })
   }
   return steps
+}
+
+// A device gets that a repeating task was finished and the next one deleted.
+function ended() {
+  const tasks = Tasks.setRepeat(Tasks.addTask([], { text: "Task" }, START, 0), Tasks.addTask([], { text: "Task" }, START, 0)[0].id, "1w")
+  const id = tasks[0].id
+  const sync = Sync.start(tasks, "aaaaaaaa")
+  const { record } = plain(Sync.outgoing(tasks, sync, 1))[0]
+  record.fields.doneAt = [START + 5, `${START + 5}-0000-bbbbbbbb`]
+  const changes = [{ seq: 1, record }, { seq: 2, record: { v: 1, id: `${id}-r2`, deleted: `${START + 6}-0000-bbbbbbbb` } }]
+  return plain([
+    { op: "start", device: 0, tasks, name: "aaaaaaaa", after: { tasks, sync } },
+    { op: "merge", device: 0, changes, after: Sync.merge(tasks, sync, changes) }
+  ])
 }
 
 const good = { v: 1, id: "t1", createdAt: START, fields: Object.fromEntries(
@@ -172,6 +188,7 @@ function turns() {
   return {
     task, now: START, done: ids(done), undone: ids(Tasks.setDone(done, "t1", false, 0)), undoneEdited: ids(Tasks.setDone(edited, "t1", false, 0)),
     deleted: ids(Tasks.setDone([task], "t1", true, START, { "t1-r2": "x", "t1-r3": "x" })), twice: ids(Tasks.setDone(done, "t1-r2", true, START + 5)),
+    undoneLater: ids(Tasks.setDone(done.map((t) => t.id === "t1" ? { ...t, doneAt: START + 9 } : t), "t1", false, 0)),
     there: ids(Tasks.setDone(Tasks.setDone(edited, "t1", false, 0), "t1", true, START))
   }
 }
@@ -219,7 +236,7 @@ export function vectors(blobs) {
     turns: turns(),
     files: files(),
     crypto: { key: LIST_KEY, check: box.check, ids: ["t1", "demo5", "A_-z"].map((id) => [id, box.hubId(id)]), blobs },
-    stories: [1, 2, 3, 4].map(story)
+    stories: [...[1, 2, 3, 4, 5, 6, 7, 8].map(story), ended()]
   })
 }
 

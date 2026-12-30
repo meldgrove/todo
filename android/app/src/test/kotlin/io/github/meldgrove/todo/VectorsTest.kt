@@ -79,6 +79,7 @@ class VectorsTest {
         check("done", done)
         check("undone", done.setDone("t1", false, 0))
         check("undoneEdited", edited.setDone("t1", false, 0))
+        check("undoneLater", done.map { if (it.id == "t1") it.copy(doneAt = now + 9) else it }.setDone("t1", false, 0))
         check("deleted", listOf(task).setDone("t1", true, now, setOf("t1-r2", "t1-r3")))
         check("twice", done.setDone("t1-r2", true, now + 5))
         check("there", edited.setDone("t1", false, 0).setDone("t1", true, now))

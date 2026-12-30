@@ -330,7 +330,8 @@ function sent(tasks, sync, acks) {
 //
 // Each field keeps its latest change. A deleted task stays deleted. When
 // another device finished a repeating task and sent no next one, because its
-// version of To Do has none, it is added here.
+// version of To Do has none, it is added here. A deleted one was sent: the
+// repetition ended.
 function merge(tasks, sync, changes) {
   var byId = {}
   tasks.forEach(function(t) { byId[t.id] = t })
@@ -430,8 +431,8 @@ function merge(tasks, sync, changes) {
   if (!touched) return { tasks: tasks, sync: next, skipped: skipped }
   for (var f in finished) {
     var done = byId[f]
-    var follower = done && done.doneAt !== null ? Tasks.nextTask(done, Tasks.nextId(done, next.deleted)) : null
-    if (!follower || byId[follower.id]) continue
+    var follower = done && done.doneAt !== null ? Tasks.nextTask(done, Tasks.nextId(done, null)) : null
+    if (!follower || byId[follower.id] || next.deleted[follower.id]) continue
     byId[follower.id] = follower
     added.push(follower.id)
     next.stamps[follower.id] = {}
