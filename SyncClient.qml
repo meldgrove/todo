@@ -83,7 +83,11 @@ Item {
       })
       start()
     } else if (event === "welcome") {
-      step("sync-welcome", function(now) { return { tasks: now.tasks, sync: Sync.connected(now.sync, message.epoch) } })
+      // The tasks file has no sync state when it was moved away or replaced
+      // by one from before sync.
+      step("sync-welcome", function(now) {
+        return { tasks: now.tasks, sync: Sync.connected(now.sync || Sync.start(now.tasks, message.device), message.epoch) }
+      })
     } else if (event === "changes") {
       step("sync-merge", function(now) { return Sync.merge(now.tasks, now.sync, message.changes) })
     } else if (event === "ready") {

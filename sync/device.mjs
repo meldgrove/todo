@@ -15,10 +15,13 @@ export class Device {
     // One step after the other, in the order the messages came.
     this.queue = Promise.resolve()
     const { sync } = files.read()
-    this.connection = new HubConnection(files.config(), {
-      position: () => ({ epoch: this.sync.epoch, cursor: this.sync.cursor }),
+    const config = files.config()
+    this.connection = new HubConnection(config, {
+      // The tasks file has no sync state when it was moved away or replaced
+      // by one from before sync: then welcome starts one.
+      position: () => ({ epoch: this.sync?.epoch ?? "", cursor: this.sync?.cursor ?? 0 }),
       state: (name) => this.onState(name),
-      welcome: (epoch) => this.step((s) => ({ ...s, sync: Sync.connected(s.sync, epoch) })),
+      welcome: (epoch) => this.step((s) => ({ ...s, sync: Sync.connected(s.sync ?? Sync.start(s.tasks, config.device), epoch) })),
       changes: (changes) => this.step((s) => Sync.merge(s.tasks, s.sync, changes)),
       ready: () => this.step((s) => s, true),
       pushed: (acks, changes) => this.step((s) => {

@@ -11,7 +11,7 @@
 //      { do: "pair" | "devices" | "leave" }    { do: "remove", id }
 // Out: { event: "state", name }         off, connecting, online, offline, refused
 //      { event: "joined", device }      then QML starts again with "start"
-//      { event: "welcome", epoch }  { event: "changes", changes }  { event: "ready" }
+//      { event: "welcome", epoch, device }  { event: "changes", changes }  { event: "ready" }
 //      { event: "pushed", acks, changes }
 //      { event: "pair", link, code }    code: the QR code's rows, "1" is dark
 //      { event: "devices", devices }  { event: "left", reached }: whether the hub knows
@@ -42,7 +42,7 @@ function connect() {
     state: (name) => tell({ event: "state", name }),
     welcome: (epoch) => {
       if (epoch !== position.epoch) position = { epoch, cursor: 0 }
-      tell({ event: "welcome", epoch })
+      tell({ event: "welcome", epoch, device: config.device })
     },
     changes: (changes) => {
       upTo(changes)

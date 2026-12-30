@@ -44,7 +44,9 @@ carries a stamp of its last change:
 Before sync is turned on, the file stays in version 2. Turning it on copies
 the file to `tasks-before-sync.json` and changes it to version 3, which adds
 the state described at the top of `sync.js`. Versions of To Do without sync
-refuse a version 3 file.
+refuse a version 3 file. When a device that syncs finds no state in the file
+(it was moved away, or the copy put back), it starts a new one, as if sync was
+just turned on: the tasks of both sides are kept.
 
 `sync.json` next to it holds the hub's address, the device's token, and the
 list key. Only the owner can read it. Whoever has it can read the list and

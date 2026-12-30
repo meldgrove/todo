@@ -120,6 +120,8 @@ class SyncClient(private val scope: CoroutineScope, private val thread: Coroutin
         val config = config ?: return
         if (holders == 0 || socket != null || refused) return
         retry?.cancel()
+        // The state could not be saved when this phone joined.
+        if (store.list.value.sync == null) store.update { it.copy(sync = startSync(it.tasks, config.device)) }
         val sync = store.list.value.sync ?: return
         state.value = SyncStatus.CONNECTING
         socket = HubSocket(config, sync.epoch, sync.cursor, this)
