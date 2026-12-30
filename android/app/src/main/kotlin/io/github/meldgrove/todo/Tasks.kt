@@ -109,5 +109,7 @@ fun List<Task>.openGroups(today: LocalDate): Map<Group, List<Task>> =
         }
     }.toSortedMap()
 
-/** Open tasks that are starred or due today. */
-fun List<Task>.focusGroups(today: LocalDate) = openGroups(today).filterKeys { it == Group.STARRED || it == Group.TODAY }
+/** Open tasks that are starred, overdue, or due today. */
+fun List<Task>.focusGroups(today: LocalDate) = openGroups(today).filterKeys { it in focusGroups }
+
+private val focusGroups = setOf(Group.STARRED, Group.OVERDUE, Group.TODAY)

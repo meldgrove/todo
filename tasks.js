@@ -361,17 +361,17 @@ function openSections(tasks, today) {
   })
 }
 
-// The Focus list: open tasks that are starred or due today, in the Starred
-// and Today sections of openSections.
+// The Focus list: open tasks that are starred, overdue, or due today, in
+// those sections of openSections.
 function focusSections(tasks, today) {
   return openSections(tasks, today).filter(function(s) {
-    return s.key === "starred" || s.key === "today"
+    return s.key === "starred" || s.key === "overdue" || s.key === "today"
   })
 }
 
 // Whether a task is in the Focus list.
 function inFocus(task, today) {
-  return !!task && task.doneAt === null && (task.starred || task.due === today)
+  return !!task && task.doneAt === null && (task.starred || (task.due !== null && task.due <= today))
 }
 
 function countFocus(tasks, today) {

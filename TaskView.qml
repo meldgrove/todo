@@ -196,8 +196,8 @@ FocusScope {
         foreground: view.foreground
         fontFamily: view.fontFamily
         tooltipText: view.inWindow
-          ? "Starred and due today (Alt+1)"
-          : "Starred and due today. All tasks are in the window (Super+Shift+Alt+T)."
+          ? "Starred, overdue, and due today (Alt+1)"
+          : "Starred, overdue, and due today. All tasks are in the window (Super+Shift+Alt+T)."
         onClicked: view.send({ type: "tab", tab: "focus" })
       }
       Ui.Button {
@@ -408,7 +408,7 @@ FocusScope {
         wrapMode: Text.Wrap
         visible: view.rows.length === 0 && !!view.store && view.store.ready
         textFormat: Text.PlainText
-        text: view.ui.tab === "focus" ? "Nothing starred or due today."
+        text: view.ui.tab === "focus" ? "Nothing starred or due."
           : view.ui.tab === "open" ? "Nothing to do." : "Nothing done yet."
         color: view.dim
         font.family: view.fontFamily

@@ -239,7 +239,7 @@ test("open tasks: starred first, then by due date", () => {
   assert.equal(rows[1].task.id, "starOverdue")
 })
 
-test("focus: only open tasks that are starred or due today", () => {
+test("focus: only open tasks that are starred, overdue, or due today", () => {
   const tasks = [
     task({ id: "none" }),
     task({ id: "overdue", due: "2026-11-01" }),
@@ -257,13 +257,14 @@ test("focus: only open tasks that are starred or due today", () => {
     sections.map((s) => [s.key, s.title, s.tasks.map((t) => t.id)]),
     [
       ["starred", "Starred", ["starToday", "starLater", "starNoDate"]],
+      ["overdue", "Overdue", ["overdue"]],
       ["today", "Today", ["today1", "today2"]]
     ]
   )
-  assert.equal(T.countFocus(tasks, TODAY), 5)
+  assert.equal(T.countFocus(tasks, TODAY), 6)
   assert.deepEqual(
     tasks.filter((t) => T.inFocus(t, TODAY)).map((t) => t.id).sort(),
-    ["starLater", "starNoDate", "starToday", "today1", "today2"]
+    ["overdue", "starLater", "starNoDate", "starToday", "today1", "today2"]
   )
   assert.equal(T.inFocus(null, TODAY), false)
   assert.deepEqual(plain(T.focusSections([task({ id: "none" })], TODAY)), [])

@@ -62,10 +62,10 @@ omarchy plugin remove simonmcschubert.todo
 - Click a task's date (or the calendar icon on hover) to change or remove it.
 - The bin icon on hover deletes a task. **Clear done** empties the Done list.
 
-Focus shows only open tasks that are starred or due today, in Starred and
-Today. The drop-down shows only Focus; the window also has To do and Done, and
-opens on To do. A task added in the drop-down that is neither starred nor due
-today goes to To do.
+Focus shows only open tasks that are starred, overdue, or due today: a missed
+task stays there until it is done or gets a new date. The drop-down shows only
+Focus; the window also has To do and Done, and opens on To do. A task added in
+the drop-down that does not belong in Focus goes to To do.
 
 To do is sorted into Starred, Overdue, Today, Tomorrow, Upcoming, and No date.
 The calendar's first weekday follows Omarchy's language setting.

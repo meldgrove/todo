@@ -11,7 +11,7 @@
     <string name="upcoming">Demnächst</string>
     <string name="no_date">Ohne Datum</string>
     <string name="next_monday">Nächsten Montag</string>
-    <string name="focus_empty">Nichts markiert oder heute fällig</string>
+    <string name="focus_empty">Nichts markiert oder fällig</string>
     <string name="to_do_empty">Keine offenen Aufgaben</string>
     <string name="done_empty">Noch nichts erledigt</string>
     <string name="add_task">Aufgabe hinzufügen</string>
