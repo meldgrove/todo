@@ -223,7 +223,7 @@ test("the todo command syncs a list", async () => {
   const [norway] = /\S+(?= {4}Norway)/.exec(await run("one", ["places"]))
   await assert.rejects(run("one", ["done", norway]), /open tasks/)
   await run("one", ["done", norway, "--with-tasks"])
-  assert.match(await run("one", ["list", "--done"]), /x Book the ferry {2}in Norway\n.*x Norway/)
+  assert.match(await run("one", ["list", "--done"]), /x Norway .*\n.*x Book the ferry {2}in Norway/)
   assert.match(await run("two", ["leave"]), /no longer syncs/)
   assert.match(await run("one", ["devices"]), /this device/)
   assert.ok(readFileSync(join(work, "two/tasks.json"), "utf8").includes("Before"))
