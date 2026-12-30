@@ -34,6 +34,9 @@ FocusScope {
   property string storedTitle: ""
   property string storedDescription: ""
 
+  // Gets the fields' keys before they do, so a shortcut never edits the text.
+  property Item shortcutTarget: null
+
   signal backRequested()
 
   implicitHeight: layout.implicitHeight
@@ -152,6 +155,7 @@ FocusScope {
       font.pixelSize: Style.font.heading
       font.bold: true
       font.strikeout: detail.done
+      Keys.forwardTo: [detail.shortcutTarget]
       Keys.onReturnPressed: descriptionField.forceActiveFocus()
       Keys.onEnterPressed: descriptionField.forceActiveFocus()
       Keys.onTabPressed: descriptionField.forceActiveFocus()
@@ -186,6 +190,7 @@ FocusScope {
         foreground: detail.foreground
         accent: detail.accent
         font.family: detail.fontFamily
+        Keys.forwardTo: [detail.shortcutTarget]
         Keys.onBacktabPressed: titleField.forceActiveFocus()
         onTextChanged: if (activeFocus) {
           detail.descriptionEdited = true

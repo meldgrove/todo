@@ -46,7 +46,7 @@ omarchy plugin remove simonmcschubert.todo
 | `Up` / `Down` | Selects a task in the list. `Enter` with nothing typed opens it. Typing or `Esc` unselects it. |
 | `Ctrl+D` | Due date of the selected task, or of the typed task when none is selected. In the date picker, the arrow keys move the highlighted day, `PgUp` / `PgDn` the month, `Enter` picks it, and `1` to `6` pick Today, Tomorrow, Next Mon, In a week, In a month, and No date. |
 | `Ctrl+F` | Stars or unstars the selected task, or the typed task when none is selected. |
-| `Ctrl+1` / `Ctrl+2` / `Ctrl+3` | Focus / To do / Done, in the window. |
+| `Alt+1` / `Alt+2` / `Alt+3` | Focus / To do / Done, in the window. |
 | `Ctrl+?` | All keyboard shortcuts (also the keyboard icon at the top). `Esc` closes them. |
 
 ![Quick add](docs/quick-add.png)

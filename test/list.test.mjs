@@ -139,7 +139,7 @@ test("Ctrl+D picks the selected task's due date, else the typed task's", () => {
 
 test("a done task keeps its due date and star", () => {
   const v = view("window")
-  v.key("Ctrl+3")
+  v.key("Alt+3")
   v.key("Down")
   assert.equal(v.state.selectedId, "d")
   assert.deepEqual(v.key("Ctrl+D"), { hideTask: true, focus: "new" })
@@ -197,20 +197,20 @@ test("Esc goes back from an opened task or the shortcuts, else unselects, else a
   assert.deepEqual(v.send({ type: "shortcuts" }), { hideTask: true, focus: "new" })
 })
 
-test("Ctrl+1 to Ctrl+3 switch tabs in the window; the drop-down has only Focus", () => {
+test("Alt+1 to Alt+3 switch tabs in the window; the drop-down has only Focus", () => {
   const v = view("window")
   v.key("Down")
-  assert.deepEqual(v.key("Ctrl+3"), { hideTask: true, focus: "new", scrollTop: true })
+  assert.deepEqual(v.key("Alt+3"), { hideTask: true, focus: "new", scrollTop: true })
   assert.equal(v.state.tab, "done")
-  v.key("Ctrl+2")
+  v.key("Alt+2")
   assert.equal(v.state.tab, "open")
-  v.key("Ctrl+1")
+  v.key("Alt+1")
   assert.equal(v.state.tab, "focus")
-  assert.equal(v.key("Ctrl+1").scrollTop, undefined)
+  assert.equal(v.key("Alt+1").scrollTop, undefined)
 
   const d = view("dropdown")
-  assert.equal(d.key("Ctrl+2"), null)
-  assert.equal(d.key("Ctrl+3"), null)
+  assert.equal(d.key("Alt+2"), null)
+  assert.equal(d.key("Alt+3"), null)
   assert.equal(d.state.tab, "focus")
 })
 
@@ -235,7 +235,7 @@ test("quick add is only the field: Ctrl+D, Ctrl+F, and Esc act on the typed task
   assert.equal(v.state.newStarred, true)
   assert.equal(v.find("a").starred, true)
   assert.equal(v.key("Ctrl+D").picker.target, "")
-  for (const name of ["Ctrl+1", "Ctrl+?", "Up", "Down", "Enter"]) assert.equal(v.key(name), null, name)
+  for (const name of ["Alt+1", "Ctrl+?", "Up", "Down", "Enter"]) assert.equal(v.key(name), null, name)
   assert.deepEqual(v.key("Escape"), { close: true })
 })
 
@@ -264,7 +264,7 @@ test("nothing typed adds nothing", () => {
 
 test("a new task shows in Focus when it belongs there, else in To do; the drop-down stays on Focus", () => {
   const v = view("window")
-  v.key("Ctrl+1")
+  v.key("Alt+1")
   v.key("Ctrl+F")
   v.typed = "Starred task"
   assert.equal(v.send({ type: "submit" }).scrollTop, undefined)

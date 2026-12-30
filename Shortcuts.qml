@@ -35,9 +35,9 @@ FocusScope {
       { keys: ["Ctrl+D"], text: "Due date of the selected or typed task" },
       { keys: ["Ctrl+F"], text: "Star or unstar the selected or typed task" }
     ].concat(inWindow ? [
-      { keys: ["Ctrl+1"], text: "Focus: starred and due today" },
-      { keys: ["Ctrl+2"], text: "To do" },
-      { keys: ["Ctrl+3"], text: "Done" }
+      { keys: ["Alt+1"], text: "Focus: starred and due today" },
+      { keys: ["Alt+2"], text: "To do" },
+      { keys: ["Alt+3"], text: "Done" }
     ] : []).concat([
       { keys: ["Ctrl+?"], text: "These shortcuts" },
       { keys: ["Esc"], text: inWindow ? "Back from a task, or unselect it" : "Back from a task, unselect it, or close" }
