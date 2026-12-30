@@ -107,7 +107,7 @@ you typed it, to change it; going on to another field formats it again.
 ![A formatted description](docs/markdown.png)
 
 Every line stays a line, so plain text looks as you wrote it. Images and HTML
-are not shown, and nothing is loaded from the internet. Titles and checklist
+show as typed, and nothing is loaded from the internet. Titles and checklist
 items stay plain.
 
 ### Checklists

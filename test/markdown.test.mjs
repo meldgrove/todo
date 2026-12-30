@@ -30,6 +30,7 @@ test("headings, lists, quotes, rules, and code", () => {
     ["quote", 8, undefined, undefined, "said"], ["rule", 9, undefined, undefined, ""], ["rule", 10, undefined, undefined, ""],
     ["code", 12, undefined, undefined, "let *a* = 1"], ["code", 13, undefined, undefined, ""], ["text", 15, undefined, undefined, "after"]
   ])
+  assert.deepEqual(["# C#", "# a # b #", "# ##", "# x#\t##  "].map((text) => line(text).join("")), ["C#", "a # b", "", "x#"])
   // Never closed: code to the end.
   assert.deepEqual(parse("~~~\n# a").map((b) => b.kind), ["code"])
 })
@@ -52,11 +53,22 @@ test("links are only web and mail addresses", () => {
   assert.deepEqual(line("https://en.wikipedia.org/wiki/To_do_(list)"), ["link=https://en.wikipedia.org/wiki/To_do_(list):https://en.wikipedia.org/wiki/To_do_(list)"])
 })
 
+test("an image shows as it was typed", () => {
+  assert.deepEqual(line("a ![photo](https://example.com/photo.png) ![](https://example.com/p.png) *b*"), ["a ![photo](https://example.com/photo.png) ![](https://example.com/p.png) ", "italic:b"])
+  assert.deepEqual(line("![x] https://x.org"), ["![x] ", "link=https://x.org:https://x.org"])
+})
+
 test("a long description of nothing but marks is quick", () => {
   for (const part of ["*", "_a ", "*a ", "**a", "`", "`` ` ", "[", "[a](", "~~", "~~a ", "\\", "https://", "((((", "* a", "*_~~`", "- ", "a*", "https://a)))", "[a](https://b(", "*a **b "]) {
     const start = performance.now()
     Markdown.parse(part.repeat(Math.ceil(10000 / part.length)))
     assert.ok(performance.now() - start < 500, `${part}: ${performance.now() - start}`)
+  }
+  for (const start of ["# x", "- x", "> x", "- [x]", "```", "---", "*x", "[a", "![a](b", "1.", ""]) for (const gap of [" ", "\t", "#", "-", " -", " #", "* ", "("]) {
+    const text = start + gap.repeat(9900 / gap.length) + "y"
+    const before = performance.now()
+    Markdown.html(Markdown.parse(text), { character: 8, accent: "", dim: "", code: "" })
+    assert.ok(performance.now() - before < 500, `${start}${gap}: ${performance.now() - before}`)
   }
 })
 

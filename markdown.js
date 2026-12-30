@@ -31,7 +31,7 @@ function parse(text) {
     } else if (m) {
       fence = m[1]
     } else if ((m = HEADING.exec(line))) {
-      out.push({ kind: "heading", line: n, level: m[1].length, spans: inline(m[2].replace(/[ \t]+#*[ \t]*$/, "")) })
+      out.push({ kind: "heading", line: n, level: m[1].length, spans: inline(headingText(m[2])) })
     } else if (RULE.test(line)) {
       out.push({ kind: "rule", line: n, spans: [] })
     } else if ((m = ITEM.exec(line))) {
@@ -50,6 +50,20 @@ function parse(text) {
   return out
 }
 
+// Without the marks that may close a heading: "Title ##".
+function headingText(text) {
+  var whole = trimEnd(text, " \t")
+  var open = trimEnd(whole, "#")
+  return open === "" || " \t".indexOf(open[open.length - 1]) >= 0 ? trimEnd(open, " \t") : whole
+}
+
+function trimEnd(text, marks) {
+  var end = text.length
+  while (end > 0 && marks.indexOf(text[end - 1]) >= 0) end--
+  return text.substring(0, end)
+}
+
+var IMAGE = /^!\[[^\[\]]*\]\([^() \t\u00A0]+(?:\([^() \t\u00A0]*\)[^() \t\u00A0]*)*\)/
 var LINK = /^\[([^\[\]]+)\]\(([^() \t\u00A0]+(?:\([^() \t\u00A0]*\)[^() \t\u00A0]*)*)\)/
 var ADDRESS = /^https?:\/\/[^ \t\u00A0<>]+/i
 var SAFE = /^(?:https?:\/\/|mailto:)[^ \t\u00A0]+$/i
@@ -103,6 +117,9 @@ function walk(text, style, spans) {
         add(spans, text.substring(i + ticks, end), withStyle({}, style, "code", true))
         i = end + ticks
       }
+    } else if (c === "!" && text[i + 1] === "[" && (m = IMAGE.exec(text.substring(i, i + 2500)))) {
+      add(spans, m[0], style)
+      i += m[0].length
     } else if (c === "[" && !style.link && (m = LINK.exec(text.substring(i, i + 2500))) && SAFE.test(m[2])) {
       walk(m[1], withStyle({}, style, "link", m[2]), spans)
       i += m[0].length

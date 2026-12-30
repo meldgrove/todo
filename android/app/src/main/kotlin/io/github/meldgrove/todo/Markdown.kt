@@ -6,10 +6,10 @@ private const val MAX_LEVEL = 6
 private val fenceLine = Regex("""[ \t]*(```+|~~~+)([^`]*)""")
 private val blank = Regex("""[ \t]*""")
 private val headingLine = Regex("""(#{1,6})[ \t]+([^\n]*)""")
-private val closingMarks = Regex("""[ \t]+#*[ \t]*\z""")
 private val ruleLine = Regex("""[ \t]*(?:-[ \t]*){3,}|[ \t]*(?:\*[ \t]*){3,}|[ \t]*(?:_[ \t]*){3,}""")
 private val itemLine = Regex("""([ \t]*)([-*+]|[0-9]{1,9}[.)])[ \t]+(?:\[([ xX])][ \t]+)?([^\n]*)""")
 private val quoteLine = Regex("""[ \t]*>[ \t]?([^\n]*)""")
+private val imagePart = Regex("""!\[[^\[\]]*]\([^() \t\u00A0]+(?:\([^() \t\u00A0]*\)[^() \t\u00A0]*)*\)""")
 private val linkPart = Regex("""\[([^\[\]]+)]\(([^() \t\u00A0]+(?:\([^() \t\u00A0]*\)[^() \t\u00A0]*)*)\)""")
 private val addressPart = Regex("""https?://[^ \t\u00A0<>]+""", RegexOption.IGNORE_CASE)
 private val onlyScheme = Regex("""https?://""", RegexOption.IGNORE_CASE)
@@ -40,7 +40,7 @@ fun parseMarkdown(text: String): List<Line> {
             return@forEachIndexed
         }
         headingLine.matchEntire(line)?.groupValues?.let { (_, marks, title) ->
-            out += Line(LineKind.HEADING, n, inline(closingMarks.replaceFirst(title, "")), level = marks.length)
+            out += Line(LineKind.HEADING, n, inline(headingText(title)), level = marks.length)
             return@forEachIndexed
         }
         if (ruleLine.matches(line)) {
@@ -60,6 +60,13 @@ fun parseMarkdown(text: String): List<Line> {
         out += if (quote != null) Line(LineKind.QUOTE, n, inline(quote.groupValues[1])) else Line(LineKind.TEXT, n, inline(line))
     }
     return out
+}
+
+/** Without the marks that may close a heading: "Title ##". */
+private fun headingText(text: String): String {
+    val whole = text.trimEnd(' ', '\t')
+    val open = whole.trimEnd('#')
+    return if (open.isEmpty() || open.last() == ' ' || open.last() == '\t') open.trimEnd(' ', '\t') else whole
 }
 
 private fun inline(text: String) = mutableListOf<Span>().also { walk(text, Style(), it) }
@@ -97,6 +104,14 @@ private fun walk(text: String, style: Style, spans: MutableList<Span>) {
                 i = end + ticks
             }
             continue
+        }
+        if (c == '!' && text.getOrNull(i + 1) == '[') {
+            val image = imagePart.matchAt(text.substring(i, minOf(i + 2500, text.length)), 0)
+            if (image != null) {
+                spans.put(image.value, style)
+                i += image.value.length
+                continue
+            }
         }
         if (style.link == null && c == '[') {
             val link = linkPart.matchAt(text.substring(i, minOf(i + 2500, text.length)), 0)

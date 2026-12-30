@@ -150,7 +150,7 @@ function ended() {
 
 function markdown() {
   const pick = random(11)
-  const parts = ["*", "**", "***", "_", "__", "~~", "`", "``", "```", "\\", "[", "](", ")", "(", "https://x.org", "http://y.org/a_b", "mailto:a@b.org", "javascript:x", "<", ">", "# ", "## ", "- ", "1. ", "[x] ", "> ", "---",
+  const parts = ["*", "**", "***", "_", "__", "~~", "`", "``", "```", "\\", "[", "](", ")", "(", "https://x.org", "http://y.org/a_b", "mailto:a@b.org", "javascript:x", "![", "![a](https://x.org/a.png)", "[a](http://x.org)", " #", " ## ", "<", ">", "# ", "## ", "- ", "1. ", "[x] ", "> ", "---",
     " ", " ", " ", "\n", "\n", "\t", "  ", ".", "!", "a", "b", "word", "Ünï", "🎉", "“", "\u00a0", "\u2028", "7"]
   const texts = ["# Title #\n- a\n  - [ ] b\n    12) c\n> q\n***\n~~~ js\n*x*\n~~\n~~~~\n**a *b*** [c](https://x.org/(d)) (https://y.org)."]
   for (let i = 0; i < 400; i++) texts.push([...Array(1 + pick(14))].map(() => parts[pick(parts.length)]).join(""))
