@@ -35,6 +35,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -53,6 +54,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 fun Checklist(app: TodoApp, task: Task) {
     val id = task.id
     val add = remember { FocusRequester() }
+    val focus = LocalFocusManager.current
     var dragged by remember(id) { mutableStateOf<String?>(null) }
     // The order while an item is dragged, and until its new place is stored.
     var order by remember(id) { mutableStateOf<List<String>?>(null) }
@@ -89,7 +91,7 @@ fun Checklist(app: TodoApp, task: Task) {
                 // The gesture outlives the composition it started in.
                 val dropped by rememberUpdatedState { drop(item.id) }
                 ItemRow(
-                    app, id, item, onEnter = { add.requestFocus() },
+                    app, id, item, onEnter = { if (items.size < MAX_ITEMS) add.requestFocus() else focus.clearFocus() },
                     Modifier.zIndex(if (lifted) 1f else 0f).graphicsLayer { translationY = if (lifted) offset else 0f }.alpha(if (lifted) 0.6f else 1f)
                         .onSizeChanged { heights[item.id] = it.height },
                     move = { by -> app.edit { it.moveItem(id, item.id, index + by) } },

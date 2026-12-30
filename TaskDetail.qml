@@ -63,9 +63,14 @@ FocusScope {
     descriptionField.forceActiveFocus()
   }
 
-  function hide() {
+  // Also what waits for its field to be left.
+  function saveAll() {
     checklist.save(true)
     save()
+  }
+
+  function hide() {
+    saveAll()
     forgetTyping()
     taskId = ""
   }

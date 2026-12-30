@@ -345,8 +345,27 @@ function connected(sync, epoch) {
   return change(sync, { epoch: epoch, cursor: 0, seen: {}, pending: pending })
 }
 
+// The bytes of the longest record the hub takes, once encrypted: 200,000
+// characters of base64.
+var MAX_RECORD = 149000
+
+function fits(record) {
+  var text = JSON.stringify(record)
+  if (text.length * 3 <= MAX_RECORD) return true
+  var bytes = 0
+  for (var i = 0; i < text.length; i++) {
+    var c = text.charCodeAt(i)
+    // Half an emoji has two of its four bytes.
+    bytes += c < 0x80 ? 1 : c < 0x800 || (c >= 0xD800 && c <= 0xDFFF) ? 2 : 3
+  }
+  return bytes <= MAX_RECORD
+}
+
 // Up to limit records to send, in no particular order:
 //   { id, base: the change of the hub this one builds on, revision, record }
+// One that is too long waits until the task is shorter: the hub would refuse
+// all that comes with it. Only checklists filled on several devices at once
+// get there.
 function outgoing(tasks, sync, limit) {
   var out = []
   var byId = {}
@@ -354,7 +373,7 @@ function outgoing(tasks, sync, limit) {
   for (var id in sync.pending) {
     if (out.length >= limit) break
     var rec = byId[id] ? record(byId[id], sync) : sync.deleted[id] ? deletion(id, sync) : null
-    if (rec) out.push({ id: id, base: sync.seen[id] || 0, revision: revision(rec), record: rec })
+    if (rec && fits(rec)) out.push({ id: id, base: sync.seen[id] || 0, revision: revision(rec), record: rec })
   }
   return out
 }

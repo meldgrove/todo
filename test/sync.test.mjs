@@ -132,6 +132,27 @@ test("turning on sync joins two lists and keeps every task", () => {
   assert.deepEqual(content(a), content(b))
 })
 
+test("a checklist too long for the hub waits, and holds up nothing else", () => {
+  const hub = new Hub()
+  const [a, b] = [new Device("aaaaaaaa"), new Device("bbbbbbbb")]
+  const full = (random) => (tasks) => T.addItems(tasks, "t1", Array(T.MAX_ITEMS).fill("\u6f22".repeat(T.MAX_ITEM_LENGTH)).join("\n"), NOW, random)
+  a.edit(add("Task", "t1"), NOW)
+  a.edit((t) => T.editTask(t, "t1", "Task", "\u6f22".repeat(T.MAX_DESCRIPTION_LENGTH)), NOW)
+  hub.sync(a); hub.sync(b)
+  a.edit(full(0.1), NOW + 1)
+  b.edit(full(0.2), NOW + 1)
+  hub.sync(a); hub.sync(b)
+  b.edit(add("Other", "t2"), NOW + 2)
+  hub.sync(b); hub.sync(a)
+  assert.equal(T.itemsOf(b.task("t1")).length, 2 * T.MAX_ITEMS)
+  assert.equal(S.pendingCount(b.sync), 1)
+  assert.equal(a.task("t2").text, "Other")
+  b.edit((t) => T.itemsOf(b.task("t1")).slice(0, T.MAX_ITEMS).reduce((l, i) => T.removeItem(l, "t1", i.id), t), NOW + 3)
+  hub.sync(b); hub.sync(a)
+  assert.equal(S.pendingCount(b.sync), 0)
+  assert.deepEqual(content(a), content(b))
+})
+
 test("a task changed while its record was on the way is sent again", () => {
   const a = new Device("aaaaaaaa")
   a.edit(add("Task", "t1"), NOW)

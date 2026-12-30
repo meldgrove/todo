@@ -79,7 +79,7 @@ FocusScope {
   function send(event, anchor) {
     if (!store) return false
     // A repeating task hands on what is typed when it is finished.
-    if (taskOpen && event.name === "Ctrl+Enter") detail.save()
+    if (taskOpen && event.name === "Ctrl+Enter") detail.saveAll()
     var result = List.step(ui, event, {
       surface: surface, rows: rows, typed: input.text, description: newDescription.text,
       taskOpen: taskOpen, store: store

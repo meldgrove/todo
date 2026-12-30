@@ -40,7 +40,9 @@ Each field of a task (`text`, `description`, `start`, `due`, `repeat`,
   value. Items added, ticked, or moved on two devices all survive. A removed
   item is `null` and keeps its stamp, so no device brings it back. A record
   has to fit into the hub (200,000 characters), so once a task has had 400
-  items, new ones take the ids of removed ones.
+  items, new ones take the ids of removed ones. Devices that each fill a
+  checklist at the same time can still make a longer one: then that task waits
+  on the device until some of it is removed, and the others go on syncing.
 - **A repeating task has one next task.** Its id follows from the finished
   one (`t1`, `t1-r2`, `t1-r3`) and its fields get the earliest possible stamp,
   so two devices that finish the same task make the same next one, and any

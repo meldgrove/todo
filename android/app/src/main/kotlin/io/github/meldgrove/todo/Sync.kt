@@ -301,11 +301,19 @@ internal fun readTask(id: String, created: JsonElement?, names: Set<String>, val
 fun SyncState.connected(epoch: String) =
     if (this.epoch == epoch) this else copy(epoch = epoch, cursor = 0, seen = emptyMap(), pending = stamps.keys + deleted.keys)
 
+/** The bytes of the longest record the hub takes, once encrypted: 200,000 characters of base64. */
+private const val MAX_RECORD = 149_000
+
+/**
+ * Up to limit records to send. One that is too long waits until the task is shorter: the hub would refuse all that comes with it. Only
+ * checklists filled on several devices at once get there.
+ */
 fun TaskList.outgoing(limit: Int): List<Outgoing> {
     val sync = sync ?: return emptyList()
     val byId = tasks.associateBy { it.id }
     return sync.pending.asSequence().mapNotNull { id ->
         val record = byId[id]?.let(sync::record) ?: if (id in sync.deleted) sync.deletion(id) else return@mapNotNull null
+        if (record.toString().toByteArray().size > MAX_RECORD) return@mapNotNull null
         Outgoing(id, sync.seen[id] ?: 0, sync.revision(id)!!, record)
     }.take(limit).toList()
 }

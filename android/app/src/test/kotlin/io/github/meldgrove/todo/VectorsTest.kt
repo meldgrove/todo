@@ -69,6 +69,13 @@ class VectorsTest {
         assertEquals("$it", expected?.let { to -> Task("t1-r2", "Task", "Note", emptyMap(), to.get("start").string(), to.get("due").string(), to.text("repeat"), false, doneAt) }, next)
     }
 
+    @Test fun aRecordTooLongForTheHubWaits() {
+        fun list(items: Int) = listOf(Task("t1", "Task", checklist = (1..items).associate { "i$it" to "-$it " + "\u6f22".repeat(MAX_ITEM) }, createdAt = 1), Task("t2", "Other", createdAt = 1))
+            .let { TaskList(it, startSync(it, "aaaaaaaa")) }
+        assertEquals(listOf("t1", "t2"), list(200).outgoing(10).map { it.id })
+        assertEquals(listOf("t2"), list(230).outgoing(10).map { it.id })
+    }
+
     @Test fun checklists() {
         var tasks = listOf(Task("t1", "Task", createdAt = 1))
         list("checklists").forEach {
