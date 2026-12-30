@@ -123,7 +123,7 @@ private fun TurnOn(app: TodoApp, busy: Boolean, ask: (suspend () -> Unit) -> Uni
     Text(stringResource(R.string.sync_intro), color = MaterialTheme.colorScheme.onSurfaceVariant)
     Heading(R.string.other_device)
     Button(enabled = !busy, onClick = {
-        scanner.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setPrompt(prompt).setBeepEnabled(false).setOrientationLocked(false))
+        scanner.launch(ScanOptions().setCaptureActivity(ScanActivity::class.java).setDesiredBarcodeFormats(ScanOptions.QR_CODE).setPrompt(prompt).setBeepEnabled(false).setOrientationLocked(false))
     }) { Text(stringResource(R.string.scan)) }
     OutlinedTextField(link, { link = it }, Modifier.fillMaxWidth(), enabled = !busy, singleLine = true, label = { Text(stringResource(R.string.paste_link)) }, keyboardOptions = secret)
     OutlinedButton({ join(link) }, enabled = !busy && link.isNotBlank()) { Text(stringResource(R.string.join)) }

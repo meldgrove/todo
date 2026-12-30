@@ -293,19 +293,26 @@ private fun AddSheet(new: NewTask, today: LocalDate, onClose: () -> Unit, onAdd:
     val scope = rememberCoroutineScope()
     val ready = cleanTitle(new.title).isNotEmpty()
 
+    fun close() {
+        scope.launch { sheet.hide() }.invokeOnCompletion { onClose() }
+    }
+
     fun add() {
         if (!ready) return
         onAdd()
-        scope.launch { sheet.hide() }.invokeOnCompletion { onClose() }
+        close()
     }
 
     ModalBottomSheet(onDismissRequest = onClose, sheetState = sheet) {
         Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().imePadding().padding(horizontal = 8.dp)) {
-            TextField(
-                new.title, { new.title = it.replace('\n', ' ') }, Modifier.fillMaxWidth().focusRequester(focus),
-                placeholder = { Text(stringResource(R.string.title)) }, colors = plainField(), textStyle = MaterialTheme.typography.titleMedium,
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done), keyboardActions = KeyboardActions { add() }, maxLines = 4,
-            )
+            Row {
+                TextField(
+                    new.title, { new.title = it.replace('\n', ' ') }, Modifier.weight(1f).focusRequester(focus),
+                    placeholder = { Text(stringResource(R.string.title)) }, colors = plainField(), textStyle = MaterialTheme.typography.titleMedium,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done), keyboardActions = KeyboardActions { add() }, maxLines = 4,
+                )
+                IconButton(::close) { Icon(painterResource(R.drawable.ic_close), stringResource(R.string.close)) }
+            }
             TextField(
                 new.description, { new.description = it }, Modifier.fillMaxWidth(),
                 placeholder = { Text(stringResource(R.string.description)) }, colors = plainField(), maxLines = 6,

@@ -31,11 +31,9 @@
             </intent-filter>
         </activity>
 
-        <!-- The scanner turns with the phone instead of always being sideways. -->
         <activity
-            android:name="com.journeyapps.barcodescanner.CaptureActivity"
-            android:screenOrientation="unspecified"
-            tools:ignore="DiscouragedApi"
-            tools:replace="screenOrientation" />
+            android:name=".ScanActivity"
+            android:stateNotNeeded="true"
+            android:theme="@style/zxing_CaptureTheme" />
     </application>
 </manifest>

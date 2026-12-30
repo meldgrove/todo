@@ -23,6 +23,7 @@
     <string name="star">Star</string>
     <string name="unstar">Remove star</string>
     <string name="back">Back</string>
+    <string name="close">Close</string>
     <string name="delete">Delete</string>
     <string name="delete_title">Delete this task?</string>
     <string name="delete_text">It is deleted on all your devices.</string>
