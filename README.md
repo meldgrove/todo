@@ -262,7 +262,7 @@ with the other lists, areas, and projects lies behind the list:
 | --- | --- |
 | Tap the menu button | Opens the sidebar. Back does too, from any list. |
 | Hold the menu button and slide | Goes to the list you let go on, in one movement. |
-| Swipe a task left | Plans it for tomorrow in Focus, for today in every other list. |
+| Swipe a task left | Plans it for today, or for tomorrow when it is already in Focus. |
 | Swipe a task right | Picks any day: tap one or [type it](#typed-dates). |
 | Hold a task | Selects it. Tap others to plan, move, finish, or delete them together. |
 | Hold a task and move | Drags it to another place, in a project also to another heading. |

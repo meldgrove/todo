@@ -387,7 +387,7 @@ private fun AddSheet(home: Home, places: Places, today: LocalDate, onClose: () -
     LaunchedEffect(Unit) { focus.requestFocus() }
     val done = { asking = "" }
     when (asking) {
-        "day" -> DaySheet(places, today, if (new.someday) SOMEDAY else new.start, due = false, hasDay = new.start != null, done) { change(new.withStart(it)) }
+        "day" -> DaySheet(places, today, if (new.someday) SOMEDAY else new.start ?: new.due, due = false, hasDay = new.start != null || new.due != null, done) { change(new.planned(it, today)) }
         "due" -> DaySheet(places, today, new.due, due = true, hasDay = new.due != null, done) { change(new.withDue(it?.let(LocalDate::parse))) }
         "place" -> MoveSheet(places, new, areasOnly = false, done) { change(new.copy(parent = it)) }
     }

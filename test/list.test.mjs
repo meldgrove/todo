@@ -477,6 +477,13 @@ test("what the list sets follows to another list, what was chosen stays", () => 
   assert.equal(v.typedTask().start, TODAY)
 })
 
+test("a dragged row stays below the same row when the list changed meanwhile", () => {
+  assert.equal(L.dropIndex(["a", "c", "b"], ["a", "b", "c"], "c"), 1)
+  assert.equal(L.dropIndex(["a", "c", "b"], ["x", "a", "b", "c"], "c"), 2)
+  assert.equal(L.dropIndex(["a", "b", "c"], ["a", "c"], "c"), 1)
+  assert.equal(L.dropIndex(["c", "a", "b"], ["a", "b", "c"], "c"), 0)
+})
+
 test("the drop-down adds to Focus and says where a task without a day went; quick add sets nothing", () => {
   const d = view("dropdown")
   assert.equal(d.typedTask().start, TODAY)

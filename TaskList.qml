@@ -81,7 +81,8 @@ Flickable {
 
   function drop() {
     var key = draggedKey
-    var to = model.keys().indexOf(key)
+    // The list may have changed elsewhere since the drag began.
+    var to = List.dropIndex(model.keys(), rows.map(function(r) { return r.key }), key)
     draggedKey = ""
     if (!view.send({ type: "drop", id: key, to: to })) arrange()
   }

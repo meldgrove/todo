@@ -758,6 +758,14 @@ function shownBy(state, ctx) {
   return { surface: ctx.surface, list: state.list, searching: state.searching, query: ctx.query }
 }
 
+// Where a row dragged in the rows shown belongs in the rows there are now:
+// below the same row, or the next one above that is still there.
+function dropIndex(shown, now, key) {
+  var rest = now.filter(function(k) { return k !== key })
+  for (var i = shown.indexOf(key) - 1; i >= 0; i--) if (rest.indexOf(shown[i]) >= 0) return rest.indexOf(shown[i]) + 1
+  return 0
+}
+
 function drop(r, id, to, ctx) {
   var by = orderedBy(shownBy(r.state, ctx), ctx.store.tasks)
   var from = ctx.rows.findIndex(function(row) { return row.key === id })

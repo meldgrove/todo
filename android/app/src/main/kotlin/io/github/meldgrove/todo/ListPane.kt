@@ -95,9 +95,14 @@ private fun canReorder(view: String) = when (View.of(view)) {
     else -> true
 }
 
-/** A dragged row was let go at this place. */
-private fun dropped(tasks: List<Task>, view: String, places: Places, order: List<Entry>, at: Int, today: LocalDate): List<Task> {
-    val id = order[at].key
+/** A dragged row was let go at this place of the rows shown. The list may have changed since: it goes below the same row, or the next above that is still there. */
+internal fun dropped(tasks: List<Task>, view: String, shown: List<Entry>, from: Int, today: LocalDate): List<Task> {
+    val id = shown[from].key
+    val places = Places(tasks)
+    val (own, others) = entries(places, view, today).partition { it.key == id }
+    if (own.isEmpty()) return tasks
+    val at = shown.take(from).asReversed().firstNotNullOfOrNull { above -> others.indexOfFirst { it.key == above.key }.takeIf { it >= 0 } }?.plus(1) ?: 0
+    val order = others.take(at) + own + others.drop(at)
     if (view == View.FOCUS.key) return tasks.moveInFocus(id, at, today)
     fun neighbour(n: Int) = (order.getOrNull(n) as? Entry.Row)?.key
     // In a project, the heading above it is what it is in then.
@@ -186,7 +191,7 @@ fun ListPane(app: TodoApp, home: Home, places: Places, today: LocalDate, error: 
                             },
                             onDrop = {
                                 moved = 0f
-                                scope.launch { reorder.drop(shown) { order, at -> app.edit { dropped(it, view, places, order, at, today) } } }
+                                scope.launch { reorder.drop(shown) { order, at -> app.edit { dropped(it, view, order, at, today) } } }
                             },
                         )
                     }
@@ -260,7 +265,7 @@ private fun List<Task>.step(view: String, id: String, by: Int, today: LocalDate)
     val other = order.getOrNull(from + by) ?: return this
     if (other is Entry.Title && other.section.place == null) return this
     order.add(from + by, order.removeAt(from))
-    return dropped(this, view, places, order, from + by, today)
+    return dropped(this, view, order, from + by, today)
 }
 
 // ---- titles ---------------------------------------------------------------------
