@@ -53,6 +53,10 @@ test("links are only web and mail addresses", () => {
   assert.deepEqual(line("https://en.wikipedia.org/wiki/To_do_(list)"), ["link=https://en.wikipedia.org/wiki/To_do_(list):https://en.wikipedia.org/wiki/To_do_(list)"])
 })
 
+test("a line without its marks", () => {
+  assert.deepEqual(["## A **b**", "- [x] [c](https://x.org)", "> d", "plain", "---", "```", ""].map((text) => Markdown.plain(text)), ["A b", "c", "d", "plain", "---", "```", ""])
+})
+
 test("an image shows as it was typed", () => {
   assert.deepEqual(line("a ![photo](https://example.com/photo.png) ![](https://example.com/p.png) *b*"), ["a ![photo](https://example.com/photo.png) ![](https://example.com/p.png) ", "italic:b"])
   assert.deepEqual(line("![x] https://x.org"), ["![x] ", "link=https://x.org:https://x.org"])

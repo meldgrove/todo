@@ -13,6 +13,8 @@
 // State (initial):
 //   tab             "focus", "open" (To do), or "done"
 //   selectedId      the selected task, "" when none
+//   searching       a search field and what it finds are shown instead of the
+//                   tab and the typed task, which stays as it is
 //   shortcutsShown  the keyboard shortcuts box is open
 //   describing      the typed task's description field is open
 //   newStart        the typed task's start date, "" for none
@@ -27,7 +29,7 @@
 //
 // ctx:
 //   surface      as above
-//   rows         the rows of the tab shown (Tasks.rows)
+//   rows         the rows of the tab shown, or found (Tasks.rows)
 //   typed        the title field's text
 //   description  the typed task's description
 //   taskOpen     a task opened from the list is shown instead of the list
@@ -36,11 +38,16 @@
 //
 // Events: { type: ... }
 //   key           name ("Escape", "Enter", "Up", "Down", "Ctrl+S", "Ctrl+D",
-//                 "Ctrl+R", "Ctrl+F", "Ctrl+Enter", "Alt+1" to "Alt+3", "Ctrl+?"), from: "title" (the title
-//                 field, before it handles the key), "description" (the typed
-//                 task's description, likewise), or "other" (anything else,
-//                 also what the title field passes on)
-//   typed         the typed task's title or description was typed in
+//                 "Ctrl+R", "Ctrl+F", "Ctrl+K", "Ctrl+Enter", "Alt+1" to
+//                 "Alt+3", "Ctrl+?"), from: "title" (the title field, before
+//                 it handles the key), "description" (the typed task's
+//                 description, likewise), "search" (the search field,
+//                 likewise), or "other" (anything else, also what the title
+//                 field passes on)
+//   typed         the typed task's title or description, or the search, was
+//                 typed in
+//   search        the search button
+//   reset         the drop-down opens: back to the list, without a search
 //   describe      Tab in the title field
 //   descriptionLeft  empty: whether the description left was empty
 //   submit        add the typed task
@@ -57,8 +64,10 @@
 // Effects, which TaskView applies in this order:
 //   hideTask      close the opened task, which saves it
 //   focus         "new" (the typed task: its description while open, else
-//                 the title field), "title", "description", or "shortcuts"
+//                 the title field), "title", "description", "search", or
+//                 "shortcuts"
 //   clearTyped    empty the typed task's title and description
+//   clearSearch   empty the search field
 //   scrollTop     show the top of the list
 //   picker        { target, field, current }: open the date picker
 //   openTask      id: open this task
@@ -70,6 +79,7 @@ function initial(surface) {
   return {
     tab: surface === "window" ? "open" : "focus",
     selectedId: "",
+    searching: false,
     shortcutsShown: false,
     describing: false,
     newStart: "",
@@ -119,6 +129,13 @@ function handle(r, event, ctx) {
   case "tab":
     setTab(r, event.tab)
     return true
+  case "search":
+    toggleSearch(r, ctx)
+    return true
+  case "reset":
+    endSearch(r)
+    back(r)
+    return true
   case "shortcuts":
     toggleShortcuts(r)
     return true
@@ -133,7 +150,7 @@ function handle(r, event, ctx) {
     back(r)
     return true
   case "taskClosed":
-    r.effects.focus = "new"
+    r.effects.focus = s.searching ? "search" : "new"
     return true
   }
   return false
@@ -147,9 +164,12 @@ function key(r, event, ctx) {
   if (name === "Escape") {
     if (s.shortcutsShown || ctx.taskOpen) back(r)
     else if (selected) s.selectedId = ""
+    else if (s.searching) toggleSearch(r, ctx)
     else r.effects.close = true
     return true
   }
+  // While searching, there is no typed task to act on.
+  if (s.searching && !selected && ["Ctrl+S", "Ctrl+D", "Ctrl+R", "Ctrl+F"].indexOf(name) >= 0) return true
   if (name === "Ctrl+S" || name === "Ctrl+D" || name === "Ctrl+R") {
     back(r)
     pickDate(r, name === "Ctrl+S" ? "start" : name === "Ctrl+D" ? "due" : "repeat", selected ? selected.id : "", ctx)
@@ -166,6 +186,10 @@ function key(r, event, ctx) {
     return finish(r, selected, ctx)
   // Quick add is only the field: the rest needs the list.
   if (ctx.surface === "add") return false
+  if (name === "Ctrl+K") {
+    toggleSearch(r, ctx)
+    return true
+  }
   if (name === "Ctrl+?") {
     toggleShortcuts(r)
     return true
@@ -187,17 +211,48 @@ function key(r, event, ctx) {
     open(r, selected.id)
     return true
   }
+  // In a search, the first one found when none is selected.
+  if (name === "Enter" && event.from === "search") {
+    var id = selected ? selected.id : taskIds(ctx.rows)[0]
+    if (id) open(r, id)
+    return true
+  }
   return false
 }
 
-// Back to the list, ready to type a task.
+// Back to the list, ready to type a task, or to the search.
 function back(r) {
   r.state.shortcutsShown = false
   r.effects.hideTask = true
-  r.effects.focus = "new"
+  r.effects.focus = r.state.searching ? "search" : "new"
+}
+
+// From an opened task or the shortcuts, back to the search instead of out of
+// it.
+function toggleSearch(r, ctx) {
+  if (!r.state.searching) {
+    r.state.searching = true
+    r.state.selectedId = ""
+    r.effects.scrollTop = true
+  } else if (!ctx.taskOpen && !r.state.shortcutsShown) {
+    endSearch(r)
+  }
+  back(r)
+}
+
+function endSearch(r) {
+  if (!r.state.searching) return
+  r.state.searching = false
+  r.state.selectedId = ""
+  r.effects.clearSearch = true
+  r.effects.scrollTop = true
 }
 
 function setTab(r, tab) {
+  if (r.state.searching) {
+    endSearch(r)
+    back(r)
+  }
   if (r.state.tab === tab) return
   r.state.tab = tab
   r.state.selectedId = ""

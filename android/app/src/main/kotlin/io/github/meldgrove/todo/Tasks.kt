@@ -1,11 +1,13 @@
 package io.github.meldgrove.todo
 
+import java.text.Normalizer
 import java.time.DateTimeException
 import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
+import java.util.Locale
 
 // Task logic, the same as tasks.js in the root of the repository: cleaning,
 // changes, and sorting. Tested against test/sync-vectors.json.
@@ -320,6 +322,46 @@ fun List<Task>.openGroups(today: LocalDate): Map<Group, List<Task>> =
             else -> Group.UPCOMING
         }
     }.toSortedMap()
+
+/** Done tasks, the latest first. */
+fun List<Task>.done() = filter { !it.open }.sortedByDescending { it.doneAt }
+
+private val accents = Regex("[\\u0300-\\u036f]")
+private val gaps = Regex("[ \\t\\r\\n\\u00a0]+")
+
+/** Upper and lower case, accents, and "ß" for "ss" make no difference. */
+private fun fold(text: String) = accents.replace(Normalizer.normalize(text.lowercase(Locale.ROOT), Normalizer.Form.NFD), "").replace("ß", "ss")
+
+private fun searchWords(query: String) = fold(query).split(gaps).filter { it.isNotEmpty() }
+private val Task.searchLines get() = description.split('\n') + items.map { it.text }
+
+class Found(val open: List<Task>, val done: List<Task>)
+
+/**
+ * Tasks with every word of the query, also as a part of a word, in the title, the description, or the checklist. Open ones in the order of
+ * To do, then done ones; in both, those with all words in the title come first.
+ */
+fun List<Task>.search(query: String, today: LocalDate): Found {
+    val words = searchWords(query)
+    if (words.isEmpty()) return Found(emptyList(), emptyList())
+    fun pick(tasks: List<Task>): List<Task> {
+        val (first, others) = tasks.partition { task -> fold(task.text).let { title -> words.all { it in title } } }
+        return first + others.filter { task -> fold(task.text + "\n" + task.searchLines.joinToString("\n")).let { all -> words.all { it in all } } }
+    }
+    return Found(pick(openGroups(today).values.flatten()), pick(done()))
+}
+
+/** The line of the description or the checklist with the first word that the title does not have, or "". A long one starts shortly before it. */
+fun Task.searchExcerpt(query: String): String {
+    val title = fold(text)
+    val word = searchWords(query).find { it !in title } ?: return ""
+    val line = searchLines.find { word in fold(it) } ?: return ""
+    // The word may be in the marks, such as in the address of a link.
+    val says = plainLine(line).takeIf { word in fold(it) } ?: line
+    val at = fold(says).indexOf(word)
+    val start = if (at > 40) says.lastIndexOf(' ', at - 20) else -1
+    return (if (start > 0) "…" + says.substring(start + 1) else says).trim(::isJsSpace)
+}
 
 /** Open tasks that are starred, overdue, due today, or have started. */
 fun List<Task>.focusGroups(today: LocalDate) = openGroups(today).filterKeys { it in focusGroups }

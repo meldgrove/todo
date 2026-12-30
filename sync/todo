@@ -13,6 +13,8 @@ import * as Hub from "./hub.mjs"
 const USAGE = `Usage: todo COMMAND
 
   list [--focus | --done | --all] [--json]
+  search WORDS            open and done tasks with all these words in the title,
+                          the description, or the checklist
   show ID                 a task with its description and checklist
   add TITLE [--note TEXT] [--item TEXT]... [--start DATE] [--due DATE]
           [--repeat EVERY] [--star]
@@ -129,6 +131,11 @@ const commands = {
       : [...Tasks.openSections(tasks, today()), ...(values.all ? Tasks.doneSections(tasks, today()) : [])]
     if (values.json) console.log(JSON.stringify(sections.flatMap((s) => s.tasks), null, 2))
     else printTasks(sections)
+  },
+
+  search(words) {
+    if (words.length === 0) throw new UsageError("Search for what?")
+    printTasks(Tasks.searchSections(files.read().tasks, today(), words.join(" ")))
   },
 
   show([id]) {

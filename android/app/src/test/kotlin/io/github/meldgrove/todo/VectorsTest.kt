@@ -54,6 +54,18 @@ class VectorsTest {
         assertEquals(expected("focus"), ids(tasks.focusGroups(today)))
     }
 
+    @Test fun searches() {
+        val searches = vectors.getValue("searches")
+        val tasks = tasks(searches.get("tasks"))
+        searches.get("queries").jsonArray.forEach {
+            val query = it.text("query")
+            val found = tasks.search(query, LocalDate.parse(searches.text("today")))
+            assertEquals(query, it.get("open").jsonArray.map { id -> id.string() }, found.open.map { task -> task.id })
+            assertEquals(query, it.get("done").jsonArray.map { id -> id.string() }, found.done.map { task -> task.id })
+            assertEquals(query, it.get("excerpts").jsonArray.map { text -> text.string() }, tasks.map { task -> task.searchExcerpt(query) })
+        }
+    }
+
     @Test fun changes() = list("changes").forEach {
         val list = listOf(readTask(it.get("task"))!!)
         it.get("start").jsonArray.forEach { to -> assertEquals("$to", readTask(to.get("task")), list.setStart("t1", to.get("to").string()).single()) }

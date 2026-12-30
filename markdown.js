@@ -203,6 +203,12 @@ function trimAddress(address) {
   }
 }
 
+// One line without its marks, or as it is when nothing is left.
+function plain(line) {
+  var first = parse(line)[0]
+  return first && first.spans.map(function(s) { return s.text }).join("") || line
+}
+
 // ---- as rich text -----------------------------------------------------------
 
 function escape(text) {

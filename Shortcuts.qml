@@ -36,7 +36,8 @@ FocusScope {
       { keys: ["Ctrl+D"], text: "Due date of the selected or typed task" },
       { keys: ["Ctrl+R"], text: "How often the selected or typed task repeats" },
       { keys: ["Ctrl+F"], text: "Star or unstar the selected or typed task" },
-      { keys: ["Ctrl+Enter"], text: "Finish the selected task" }
+      { keys: ["Ctrl+Enter"], text: "Finish the selected task" },
+      { keys: ["Ctrl+K"], text: "Search all tasks" }
     ].concat(inWindow ? [
       { keys: ["Alt+1"], text: "Focus: starred, due, and started" },
       { keys: ["Alt+2"], text: "To do" },

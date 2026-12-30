@@ -26,6 +26,9 @@ The words the code, the tests, and the README use for To Do's parts.
 - **Tab**: **Focus** (open tasks that are starred, overdue, due today, or
   started),
   **To do** (`open`), and **Done**.
+- **Search**: shown in place of the tab and the typed task (`searching`). It
+  finds open and done tasks (`searchSections`); the **excerpt** is the line
+  with a word that the title does not have.
 - **Typed task**: the task being written in the field at the top, with its
   own dates, star, and description, until it is added.
 - **Selected task**: the task picked in the list with Up and Down. Ctrl+S,

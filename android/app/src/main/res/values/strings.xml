@@ -12,6 +12,10 @@
     <string name="upcoming">Upcoming</string>
     <string name="no_date">No date</string>
     <string name="someday">Someday</string>
+    <string name="search">Search</string>
+    <string name="search_hint">Finds words in titles, descriptions, and checklists.</string>
+    <string name="search_empty">Nothing found.</string>
+    <string name="clear_search">Clear the search</string>
     <string name="edit_description">Edit the description</string>
     <string name="add_checklist">Checklist</string>
     <string name="add_item">Add an item</string>
