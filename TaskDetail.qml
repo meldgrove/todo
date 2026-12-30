@@ -82,8 +82,7 @@ FocusScope {
     saveTimer.stop()
     checklist.save()
     if (!task || !(titleEdited || descriptionEdited)) return
-    store.edit(taskId, titleEdited ? titleField.text : task.text,
-               descriptionEdited ? descriptionField.text : task.description)
+    store.edit(taskId, titleEdited ? titleField.text : null, descriptionEdited ? descriptionField.text : null)
     if (store.error === "") forgetTyping()
     remember()
   }

@@ -178,7 +178,14 @@ Item {
   function setDue(id, due) { return run("setDue", function() { return commit(Tasks.setDue(tasks, id, due)) }) }
   function setStart(id, start) { return run("setStart", function() { return commit(Tasks.setStart(tasks, id, start)) }) }
   function setRepeat(id, repeat) { return run("setRepeat", function() { return commit(Tasks.setRepeat(tasks, id, repeat)) }) }
-  function edit(id, text, description) { return run("edit", function() { return commit(Tasks.editTask(tasks, id, text, description)) }) }
+  // text, description: null keeps what is stored.
+  function edit(id, text, description) {
+    return run("edit", function() {
+      var task = Tasks.findTask(tasks, id)
+      if (!task) return false
+      return commit(Tasks.editTask(tasks, id, text === null ? task.text : text, description === null ? task.description : description))
+    })
+  }
   // Item changes: the checklist of the task with this id. text: an item a line.
   function addItems(id, text) {
     return run("addItems", function() {
