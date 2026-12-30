@@ -13,7 +13,7 @@ vm.runInContext(source, S)
 // Values from the script context have that context's prototypes.
 const plain = (value) => JSON.parse(JSON.stringify(value))
 
-const DSN = "https://3d67047e69cbc44478121e507a9407b8@o4511987937705984.ingest.de.sentry.io/4512433525162064"
+const DSN = "https://17b2e7a266351a989c86fc29a124574a@o4511987937705984.ingest.de.sentry.io/4512690058559568"
 const PLUGIN = "file:///home/ada/.config/omarchy/plugins/meldgrove.todo/"
 const OPTIONS = {
   release: "todo@0.1.0", environment: "production", pluginUrl: PLUGIN,
@@ -30,9 +30,9 @@ const STACK = [
 
 test("parseDsn gives the envelope endpoint and refuses anything else", () => {
   assert.deepEqual(plain(S.parseDsn(DSN)), {
-    key: "3d67047e69cbc44478121e507a9407b8",
-    envelopeUrl: "https://o4511987937705984.ingest.de.sentry.io/api/4512433525162064/envelope/"
-      + "?sentry_version=7&sentry_key=3d67047e69cbc44478121e507a9407b8&sentry_client=meldgrove-todo.sentry%2F1.0.0"
+    key: "17b2e7a266351a989c86fc29a124574a",
+    envelopeUrl: "https://o4511987937705984.ingest.de.sentry.io/api/4512690058559568/envelope/"
+      + "?sentry_version=7&sentry_key=17b2e7a266351a989c86fc29a124574a&sentry_client=meldgrove-todo.sentry%2F1.0.0"
   })
   assert.equal(S.parseDsn(""), null)
   assert.equal(S.parseDsn("not a dsn"), null)
