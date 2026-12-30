@@ -1,6 +1,8 @@
 package io.github.meldgrove.todo
 
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,13 +24,12 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.onClick
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.ParagraphStyle
@@ -73,7 +74,7 @@ fun Description(draft: Draft, stored: String) {
             typed = it
             draft.type(it.text)
         },
-        Modifier.fillMaxWidth().focusRequester(focus).onFocusChanged {
+        Modifier.fillMaxWidth().tabMovesOn().focusRequester(focus).onFocusChanged {
             if (it.isFocused) editing = true
             else if (focused) {
                 draft.leave(stored)
@@ -142,17 +143,20 @@ private fun Formatted(text: String, onEdit: (line: Int) -> Unit) {
             }
         }
     }
+    // How far down it was touched; null for Enter on a keyboard, which edits the end.
+    var touched by remember { mutableStateOf<Float?>(null) }
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
     val label = stringResource(R.string.edit_description)
     Text(
         shown,
-        Modifier.fillMaxWidth().semantics { onClick(label) { onEdit(lines.lastOrNull()?.line ?: 0); true } }
-            .pointerInput(lines) {
-                detectTapGestures { place ->
-                    // Not by the character: past the end of a line, that is the next one.
-                    val at = layout?.let { it.getLineStart(it.getLineForVerticalPosition(place.y - 16.dp.toPx())) } ?: 0
-                    onEdit(lines.getOrNull(starts.indexOfLast { it <= at })?.line ?: 0)
-                }
+        Modifier.fillMaxWidth()
+            .pointerInput(Unit) { awaitEachGesture { touched = awaitFirstDown(requireUnconsumed = false, PointerEventPass.Initial).position.y - 16.dp.toPx() } }
+            .clickable(onClickLabel = label) {
+                val y = touched
+                touched = null
+                // Not by the character: past the end of a line, that is the next one.
+                val at = if (y == null) shown.length else layout?.let { it.getLineStart(it.getLineForVerticalPosition(y)) } ?: 0
+                onEdit(lines.getOrNull(starts.indexOfLast { it <= at })?.line ?: 0)
             }
             .padding(16.dp),
         style = type.bodyLarge, onTextLayout = { layout = it },
