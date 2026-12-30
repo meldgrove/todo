@@ -51,6 +51,14 @@ class VectorsTest {
         assertEquals(expected("focus"), ids(tasks.focusGroups(today)))
     }
 
+    @Test fun changes() = list("changes").forEach {
+        val list = listOf(readTask(it.get("task"))!!)
+        it.get("start").jsonArray.forEach { to -> assertEquals("$to", readTask(to.get("task")), list.setStart("t1", to.get("to").string()).single()) }
+        it.get("due").jsonArray.forEach { to -> assertEquals("$to", readTask(to.get("task")), list.setDue("t1", to.get("to").string()?.let(LocalDate::parse)).single()) }
+        assertEquals("$it", readTask(it.get("star")), list.toggleStar("t1").single())
+        assertEquals("$it", readTask(it.get("add"))!!.copy(id = ""), emptyList<Task>().add(list.single(), list.single().createdAt, 0).single().copy(id = ""))
+    }
+
     @Test fun files() = list("files").forEach {
         val expected = it.get("read")
         val read = runCatching { readTasks(it.get("file").toString()) }

@@ -266,6 +266,29 @@ test("a task comes up when it starts or is due, whichever is first", () => {
   assert.equal(T.countFocus(tasks, TODAY), 5)
 })
 
+test("Someday is a section of its own, out of Focus, until the task gets a star or a due date", () => {
+  let tasks = [task({ id: "a", due: TODAY, starred: true }), task({ id: "b" })]
+  tasks = T.setStart(tasks, "a", "someday")
+  assert.deepEqual(plain(tasks[0]), task({ id: "a", start: "someday" }))
+  assert.deepEqual(plain(T.openSections(tasks, TODAY)).map((s) => [s.key, s.tasks.length]), [["none", 1], ["someday", 1]])
+  assert.equal(T.countFocus(tasks, TODAY), 0)
+  assert.deepEqual(plain(T.setDue(tasks, "a", TODAY)[0]), task({ id: "a", due: TODAY }))
+  assert.deepEqual(plain(T.toggleStar(tasks, "a")[0]), task({ id: "a", starred: true }))
+  assert.deepEqual(plain(T.setDue(tasks, "a", "")[0]), plain(tasks[0]))
+
+  // Set at the same time on two devices.
+  const both = task({ id: "a", start: "someday", due: TODAY })
+  assert.equal(T.inFocus(both, TODAY), true)
+  assert.equal(T.startOf(both), null)
+  assert.equal(T.startsLater(both, TODAY), false)
+})
+
+test("a typed start date can be someday", () => {
+  for (const text of ["someday", " Some", "irgendwann"]) assert.equal(T.parseStart(text, TODAY), "someday")
+  assert.equal(T.parseStart("so", TODAY), T.parseDate("so", TODAY))
+  assert.equal(T.parseDate("someday", TODAY), null)
+})
+
 test("start labels", () => {
   const labels = { "2026-11-13": "since yesterday", "2026-11-02": "since 2 Nov", [TODAY]: "from today", "2026-11-15": "from tomorrow", "2026-11-20": "from Fri", "2027-07-01": "from 1 Jul 2027" }
   for (const [start, label] of Object.entries(labels)) assert.equal(T.startLabel(start, TODAY), label)

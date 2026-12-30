@@ -64,7 +64,7 @@ function story(seed) {
         () => [{ id: `n${i}`, text: `New ${i}`, description: "", start: pick(4) === 0 ? "2027-01-20" : null, due: null, starred: false, createdAt: now + drift, doneAt: null }].concat(tasks),
         () => Tasks.editTask(tasks, id, `Title ${pick(4)}`, `Note ${pick(4)}`),
         () => Tasks.setDue(tasks, id, `2027-01-0${1 + pick(9)}`),
-        () => Tasks.setStart(tasks, id, `2027-01-0${1 + pick(9)}`),
+        () => Tasks.setStart(tasks, id, pick(4) === 0 ? "someday" : `2027-01-0${1 + pick(9)}`),
         () => Tasks.toggleStar(tasks, id),
         () => Tasks.setDone(tasks, id, pick(3) > 0, now + drift),
         () => Tasks.removeTask(tasks, id)
@@ -111,7 +111,7 @@ const records = [
   { ...good, createdAt: -1 }, { ...good, createdAt: 1.5 }, { ...good, createdAt: "1" }, { ...good, createdAt: 8640000000000001 }, { ...good, createdAt: null },
   { ...good, fields: [] }, { ...good, fields: {} }, field("text", ["", stamp]), field("text", [" x", stamp]), field("text", ["x".repeat(1001), stamp]),
   field("text", ["x", "yesterday"]), field("text", ["x"]), field("text", null), field("description", ["a\r\nb", stamp]), field("description", ["a\nb", stamp]),
-  field("due", ["2027-02-30", stamp]), field("due", ["2027-02-28", stamp]), field("start", ["2027-02-30", stamp]), field("start", ["2027-02-28", stamp]), field("start", [null, stamp]), field("starred", ["yes", stamp]), field("starred", [null, stamp]), field("doneAt", [0, stamp]),
+  field("due", ["2027-02-30", stamp]), field("due", ["2027-02-28", stamp]), field("start", ["2027-02-30", stamp]), field("start", ["2027-02-28", stamp]), field("start", [null, stamp]), field("start", ["someday", stamp]), field("start", ["Someday", stamp]), field("due", ["someday", stamp]), field("starred", ["yes", stamp]), field("starred", [null, stamp]), field("doneAt", [0, stamp]),
   field("doneAt", [START, stamp]), field("doneAt", [1.5, stamp]), field("color", ["red", stamp]), field("color", ["red", "no"]),
   { v: 1, id: "t1", deleted: stamp }, { v: 1, id: "t1", deleted: "no" }, { v: 1, id: "t1", deleted: null }, null, [], "t1"
 ]
@@ -120,12 +120,28 @@ const TODAY = "2027-01-15"
 function views() {
   const pick = random(7)
   const tasks = [...Array(60).keys()].map((i) => ({
-    id: `t${i}`, text: `Task ${i}`, description: "", start: pick(3) === 0 ? Tasks.addDays(TODAY, pick(12) - 5) : null,
+    id: `t${i}`, text: `Task ${i}`, description: "", start: pick(3) === 0 ? Tasks.addDays(TODAY, pick(12) - 5) : pick(3) === 0 ? "someday" : null,
     due: pick(4) === 0 ? null : Tasks.addDays(TODAY, pick(12) - 5), starred: pick(5) === 0,
     createdAt: START + pick(10), doneAt: pick(3) === 0 ? START + i * 1000 : null
   }))
   const ids = (sections) => sections.map((s) => ({ key: s.key, tasks: s.tasks.map((t) => t.id) }))
   return { today: TODAY, tasks, open: ids(Tasks.openSections(tasks, TODAY)), focus: ids(Tasks.focusSections(tasks, TODAY)) }
+}
+
+// What setting a date or a star does to the others.
+function changes() {
+  const out = []
+  for (const start of [null, "2027-01-20", "someday"]) for (const due of [null, "2027-01-25"]) for (const starred of [false, true]) {
+    const task = { id: "t1", text: "Task", description: "", start, due, starred, createdAt: START, doneAt: null }
+    out.push({
+      task,
+      start: [null, "2027-01-05", "someday"].map((to) => ({ to, task: Tasks.setStart([task], "t1", to)[0] })),
+      due: [null, "2027-01-06"].map((to) => ({ to, task: Tasks.setDue([task], "t1", to)[0] })),
+      star: Tasks.toggleStar([task], "t1")[0],
+      add: Tasks.addTask([], task, START, 0)[0]
+    })
+  }
+  return out
 }
 
 // Tasks files of this version and those before, and what they are read as.
@@ -165,6 +181,7 @@ export function vectors(blobs) {
       .map(([clock, now]) => ({ clock, now, device: "bbbbbbbb", next: Sync.nextStamp(clock, now, "bbbbbbbb") })),
     records: records.map((record) => ({ record, valid: Sync.isRecord(record) })),
     views: views(),
+    changes: changes(),
     files: files(),
     crypto: { key: LIST_KEY, check: box.check, ids: ["t1", "demo5", "A_-z"].map((id) => [id, box.hubId(id)]), blobs },
     stories: [1, 2, 3, 4].map(story)

@@ -16,6 +16,8 @@
 
 var FORMAT_VERSION = 4
 var TASK_FIELDS = ["id", "text", "description", "start", "due", "starred", "createdAt", "doneAt"]
+// A start date without a day: not now, but not forgotten.
+var SOMEDAY = "someday"
 var MAX_TEXT_LENGTH = 1000
 var MAX_DESCRIPTION_LENGTH = 10000
 var MAX_TASKS = 10000
@@ -36,6 +38,10 @@ function pad2(n) {
 
 function dateKey(date) {
   return date.getFullYear() + "-" + pad2(date.getMonth() + 1) + "-" + pad2(date.getDate())
+}
+
+function isStart(value) {
+  return value === SOMEDAY || isDateKey(value)
 }
 
 function isDateKey(value) {
@@ -217,8 +223,14 @@ function weekdayHeaders(firstDayOfWeek) {
   return out
 }
 
+// The day or "someday" a typed start date means, or null.
+function parseStart(text, today) {
+  return named([["someday", "irgendwann"]], text.trim().toLowerCase(), 4) === 0 ? SOMEDAY : parseDate(text, today)
+}
+
 // "from Fri" while a start date is ahead, "since 3 Jan" after it, "" for none.
 function startLabel(start, today) {
+  if (start === SOMEDAY) return "Someday"
   var info = dueInfo(start, today)
   if (info.label === "") return ""
   // Today, Tomorrow, Yesterday; weekdays and months keep their capital.
@@ -266,7 +278,7 @@ function normalizeTask(raw) {
     id: id,
     text: text,
     description: cleanDescription(raw.description),
-    start: isDateKey(raw.start) ? raw.start : null,
+    start: isStart(raw.start) ? raw.start : null,
     due: isDateKey(raw.due) ? raw.due : null,
     starred: raw.starred === true,
     createdAt: finiteOrNull(raw.createdAt) || 0,
@@ -343,6 +355,8 @@ function newId(now, random) {
 
 // draft: the new task's text and, if set, description, start, due, starred.
 function addTask(tasks, draft, now, random) {
+  var due = isDateKey(draft.due) ? draft.due : null
+  var starred = draft.starred === true
   var clean = cleanText(draft.text)
   if (!clean || tasks.length >= MAX_TASKS) return tasks
   var id = newId(now, random)
@@ -351,9 +365,9 @@ function addTask(tasks, draft, now, random) {
     id: id,
     text: clean,
     description: cleanDescription(draft.description),
-    start: isDateKey(draft.start) ? draft.start : null,
-    due: isDateKey(draft.due) ? draft.due : null,
-    starred: draft.starred === true,
+    start: isStart(draft.start) && !(draft.start === SOMEDAY && (due || starred)) ? draft.start : null,
+    due: due,
+    starred: starred,
     createdAt: Math.floor(now),
     doneAt: null
   }].concat(tasks)
@@ -378,10 +392,12 @@ function setDone(tasks, id, done, now) {
   return update(tasks, id, { doneAt: done ? Math.floor(now) : null })
 }
 
-// A done task keeps its star and dates: the same list.
+// A done task keeps its star and dates: the same list. A star or a due date
+// brings a task back from Someday, and Someday takes both away.
 function toggleStar(tasks, id) {
   var task = findTask(tasks, id)
-  return task && task.doneAt === null ? update(tasks, id, { starred: !task.starred }) : tasks
+  if (!task || task.doneAt !== null) return tasks
+  return update(tasks, id, task.starred ? { starred: false } : { starred: true, start: notSomeday(task.start) })
 }
 
 // A new title and description. An empty title keeps the old one. The same
@@ -399,12 +415,19 @@ function editTask(tasks, id, text, description) {
 
 function setDue(tasks, id, due) {
   var task = findTask(tasks, id)
-  return task && task.doneAt === null ? update(tasks, id, { due: isDateKey(due) ? due : null }) : tasks
+  if (!task || task.doneAt !== null) return tasks
+  return update(tasks, id, isDateKey(due) ? { due: due, start: notSomeday(task.start) } : { due: null })
 }
 
 function setStart(tasks, id, start) {
   var task = findTask(tasks, id)
-  return task && task.doneAt === null ? update(tasks, id, { start: isDateKey(start) ? start : null }) : tasks
+  if (!task || task.doneAt !== null) return tasks
+  if (start === SOMEDAY) return update(tasks, id, { start: SOMEDAY, due: null, starred: false })
+  return update(tasks, id, { start: isDateKey(start) ? start : null })
+}
+
+function notSomeday(start) {
+  return start === SOMEDAY ? null : start
 }
 
 function removeTask(tasks, id) {
@@ -417,9 +440,21 @@ function clearDone(tasks) {
 
 // ---- views ------------------------------------------------------------------
 
+// What the start date says: a day, SOMEDAY, or null. When one device chose
+// Someday and another a star or a due date at the same time, those count.
+function startOf(task) {
+  return task.due !== null || task.starred ? notSomeday(task.start) : task.start
+}
+
+// Whether a task still waits for its start date.
+function startsLater(task, today) {
+  return isDateKey(task.start) && task.start > today
+}
+
 // The day a task comes up: when it starts or is due, whichever is first.
 function plannedDay(task) {
-  return task.start !== null && (task.due === null || task.start < task.due) ? task.start : task.due
+  var start = notSomeday(task.start)
+  return start !== null && (task.due === null || start < task.due) ? start : task.due
 }
 
 // By the day a task comes up, all that have by today alike, then by due date.
@@ -437,13 +472,14 @@ function inOrder(today) {
 
 // Open tasks in sections: Starred first (the priority list), then the rest by
 // the day they come up: Overdue, Today (also what has started), Tomorrow,
-// Upcoming, No date. Empty sections are left out.
+// Upcoming, No date, and Someday. Empty sections are left out.
 function openSections(tasks, today) {
   var starred = []
-  var groups = { overdue: [], today: [], tomorrow: [], upcoming: [], none: [] }
+  var groups = { overdue: [], today: [], tomorrow: [], upcoming: [], none: [], someday: [] }
   tasks.forEach(function(t) {
     if (t.doneAt !== null) return
     if (t.starred) { starred.push(t); return }
+    if (startOf(t) === SOMEDAY) { groups.someday.push(t); return }
     var day = plannedDay(t)
     if (day === null) { groups.none.push(t); return }
     var diff = daysBetween(today, day)
@@ -458,7 +494,8 @@ function openSections(tasks, today) {
     { key: "today", title: "Today", tasks: groups.today },
     { key: "tomorrow", title: "Tomorrow", tasks: groups.tomorrow },
     { key: "upcoming", title: "Upcoming", tasks: groups.upcoming },
-    { key: "none", title: "No date", tasks: groups.none }
+    { key: "none", title: "No date", tasks: groups.none },
+    { key: "someday", title: "Someday", tasks: groups.someday }
   ]
   return sections.filter(function(s) {
     s.tasks.sort(inOrder(today))

@@ -11,6 +11,7 @@
     <string name="yesterday">Yesterday</string>
     <string name="upcoming">Upcoming</string>
     <string name="no_date">No date</string>
+    <string name="someday">Someday</string>
     <string name="next_monday">Next Monday</string>
     <string name="focus_empty">Nothing starred, due, or started</string>
     <string name="to_do_empty">No open tasks</string>
