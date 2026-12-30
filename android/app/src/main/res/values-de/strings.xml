@@ -11,6 +11,22 @@
     <string name="upcoming">Demnächst</string>
     <string name="no_date">Ohne Datum</string>
     <string name="someday">Irgendwann</string>
+    <string name="repeat">Wiederholen</string>
+    <string name="repeat_every">Alle</string>
+    <string name="repeat_after">Ab der Erledigung zählen</string>
+    <string name="repeat_never">Nie</string>
+    <string name="days">Tage</string>
+    <string name="weeks">Wochen</string>
+    <string name="months">Monate</string>
+    <string name="years">Jahre</string>
+    <plurals name="every_days"><item quantity="one">jeden Tag</item><item quantity="other">alle %d Tage</item></plurals>
+    <plurals name="every_weeks"><item quantity="one">jede Woche</item><item quantity="other">alle %d Wochen</item></plurals>
+    <plurals name="every_months"><item quantity="one">jeden Monat</item><item quantity="other">alle %d Monate</item></plurals>
+    <plurals name="every_years"><item quantity="one">jedes Jahr</item><item quantity="other">alle %d Jahre</item></plurals>
+    <plurals name="after_days"><item quantity="one">%d Tag nach Erledigung</item><item quantity="other">%d Tage nach Erledigung</item></plurals>
+    <plurals name="after_weeks"><item quantity="one">%d Woche nach Erledigung</item><item quantity="other">%d Wochen nach Erledigung</item></plurals>
+    <plurals name="after_months"><item quantity="one">%d Monat nach Erledigung</item><item quantity="other">%d Monate nach Erledigung</item></plurals>
+    <plurals name="after_years"><item quantity="one">%d Jahr nach Erledigung</item><item quantity="other">%d Jahre nach Erledigung</item></plurals>
     <string name="next_monday">Nächsten Montag</string>
     <string name="focus_empty">Nichts markiert, fällig oder begonnen</string>
     <string name="to_do_empty">Keine offenen Aufgaben</string>

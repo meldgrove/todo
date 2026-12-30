@@ -6,7 +6,7 @@ import qs.Commons as Commons
 import qs.Ui as Ui
 import "tasks.js" as Tasks
 
-// Date picker: a field for a typed date, quick choices, and a month
+// Picker for a start date, a due date, or how often a task repeats: a field for a typed date, quick choices, and a month
 // calendar. Emits picked("") for "No date". Works from the keyboard: arrows
 // move the highlighted day, a typed date ("fri", "15 jan") or 1-6 for a quick
 // choice highlights that one, and Enter picks it.
@@ -17,9 +17,11 @@ import "tasks.js" as Tasks
 Popup {
   id: picker
 
-  // What the date is for, shown in the empty field.
-  property string purpose: "Due"
-  readonly property bool forStart: purpose === "Start"
+  // "start", "due", or "repeat", which has no calendar.
+  property string field: "due"
+  readonly property bool repeats: field === "repeat"
+  // The repeats offered count from when the task is done.
+  property bool afterDone: false
   property string today: Tasks.dateKey(new Date())
   property string selected: ""
   // The highlighted day: Enter picks it. Arrow keys move it, hovering sets it.
@@ -45,17 +47,27 @@ Popup {
 
   readonly property var cells: Tasks.monthGrid(viewYear, viewMonth, firstDayOfWeek)
   // The quick choices, in this order on the keys 1 to 6, and 7 for Someday.
-  readonly property var choices: [
+  readonly property var choices: repeats ? ["1d", "1w", "2w", "1m", "1y", ""].map(function(often) {
+    var key = often && often + (afterDone ? "+" : "")
+    var label = often ? Tasks.repeatLabel(often) : "never"
+    return { label: label.charAt(0).toUpperCase() + label.substring(1), key: key }
+  }) : [
     { label: "Today", key: today },
     { label: "Tomorrow", key: Tasks.addDays(today, 1) },
     { label: "Next Mon", key: Tasks.nextWeekday(today, 1) },
     { label: "In a week", key: Tasks.addDays(today, 7) },
     { label: "In a month", key: Tasks.addMonths(today, 1) },
     { label: "No date", key: "" }
-  ].concat(forStart ? [{ label: "Someday", key: Tasks.SOMEDAY }] : [])
+  ].concat(field === "start" ? [{ label: "Someday", key: Tasks.SOMEDAY }] : [])
   // The day the typed text means: "" for "No date", null for none (yet).
   readonly property var typedKey: /^[1-9]$/.test(typed.text) && Number(typed.text) <= choices.length ? choices[Number(typed.text) - 1].key
-    : forStart ? Tasks.parseStart(typed.text, today) : Tasks.parseDate(typed.text, today)
+    : repeats ? typedRepeat
+    : field === "start" ? Tasks.parseStart(typed.text, today) : Tasks.parseDate(typed.text, today)
+  // "3 weeks" follows the button below it, "3 weeks after done" does not.
+  readonly property var typedRepeat: {
+    var key = Tasks.parseRepeat(typed.text)
+    return key && afterDone && !/\+$/.test(key) ? key + "+" : key
+  }
   onTypedKeyChanged: if (typedKey) moveCursor(typedKey)
 
   readonly property int naturalCell: Style.space(30)
@@ -104,6 +116,7 @@ Popup {
   function openFor(current) {
     typed.text = ""
     selected = current || ""
+    afterDone = /\+$/.test(selected)
     moveCursor(Tasks.isDateKey(selected) ? selected : today)
     place()
     open()
@@ -142,6 +155,8 @@ Popup {
       // On from the day typed so far.
       typed.text = ""
     }
+    // The rest is for the calendar.
+    if (repeats) return false
     if (key === Qt.Key_Left) moveCursor(Tasks.addDays(cursor, -1))
     else if (key === Qt.Key_Right) moveCursor(Tasks.addDays(cursor, 1))
     else if (key === Qt.Key_Up) moveCursor(Tasks.addDays(cursor, -7))
@@ -202,7 +217,8 @@ Popup {
       // The buttons and the calendar set the width.
       Layout.preferredWidth: 0
       focus: true
-      placeholderText: picker.forStart ? "Start: fri, 15 jan, someday" : "Due: fri, 15 jan, in 3 days"
+      placeholderText: picker.repeats ? (picker.selected ? "Now: " + Tasks.repeatLabel(picker.selected) : "Repeat: 3 weeks, 10 days after done")
+        : picker.field === "start" ? "Start: fri, 15 jan, someday" : "Due: fri, 15 jan, in 3 days"
       // Dim until it is a date.
       foreground: text === "" || picker.typedKey !== null ? picker.foreground : Util.alpha(picker.foreground, 0.55)
       accent: picker.accent
@@ -239,7 +255,33 @@ Popup {
     }
 
     RowLayout {
+      visible: picker.repeats
+      Layout.fillWidth: true
+      spacing: Style.spacing.sm
+      Repeater {
+        model: [{ label: "On its date", after: false }, { label: "After it is done", after: true }]
+        delegate: Ui.Button {
+          required property var modelData
+          Layout.fillWidth: true
+          text: modelData.label
+          bordered: true
+          selected: (picker.typedKey ? /\+$/.test(picker.typedKey) : picker.afterDone) === modelData.after
+          foreground: picker.foreground
+          fontFamily: picker.fontFamily
+          // Changes a repeat that is set already.
+          onClicked: {
+            picker.afterDone = modelData.after
+            if (picker.selected === "") return
+            picker.selected = picker.selected.replace("+", "") + (modelData.after ? "+" : "")
+            picker.picked(picker.selected)
+          }
+        }
+      }
+    }
+
+    RowLayout {
       id: monthRow
+      visible: !picker.repeats
       Layout.fillWidth: true
       Ui.Button {
         iconText: ""
@@ -267,6 +309,7 @@ Popup {
 
     Grid {
       id: days
+      visible: !picker.repeats
       columns: 7
       spacing: Style.spacing.xxs
       Layout.alignment: Qt.AlignHCenter

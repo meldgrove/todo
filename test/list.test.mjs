@@ -24,7 +24,7 @@ const NOW = new Date(2026, 10, 14, 9, 30).getTime() // Sat 14 Nov 2026, 09:30
 const TODAY = "2026-11-14"
 
 function task(over) {
-  return { id: "a", text: "Task", description: "", start: null, due: null, starred: false, createdAt: 1, doneAt: null, ...over }
+  return { id: "a", text: "Task", description: "", start: null, due: null, repeat: null, starred: false, createdAt: 1, doneAt: null, ...over }
 }
 
 // To do shows a (Starred), b (Today), c (Upcoming); Focus a and b; Done d.
@@ -50,7 +50,8 @@ function fakeStore(tasks) {
     setDone(id, done) { return store.commit(T.setDone(store.tasks, id, done, NOW)) },
     toggleStar(id) { return store.commit(T.toggleStar(store.tasks, id)) },
     setStart(id, start) { return store.commit(T.setStart(store.tasks, id, start)) },
-    setDue(id, due) { return store.commit(T.setDue(store.tasks, id, due)) }
+    setDue(id, due) { return store.commit(T.setDue(store.tasks, id, due)) },
+    setRepeat(id, repeat) { return store.commit(T.setRepeat(store.tasks, id, repeat)) }
   }
   return store
 }
@@ -270,6 +271,23 @@ test("Ctrl+S picks the start date, as Ctrl+D the due date", () => {
   v.send({ type: "pickDate", field: "start", id })
   v.send({ type: "picked", date: "" })
   assert.equal(v.find(id).start, null)
+})
+
+test("Ctrl+R sets how often a task repeats, and finishing it adds the next one", () => {
+  const v = view("window")
+  v.key("Ctrl+D")
+  v.send({ type: "picked", date: TODAY })
+  assert.deepEqual(v.key("Ctrl+R").picker, { target: "", field: "repeat", current: "" })
+  v.send({ type: "picked", date: "1w" })
+  v.typed = "Water the plants"
+  v.send({ type: "submit" })
+  const id = v.store.tasks[0].id
+  assert.deepEqual([v.find(id).repeat, v.state.newRepeat], ["1w", ""])
+
+  v.state.selectedId = id
+  assert.equal(v.key("Ctrl+R").picker.current, "1w")
+  v.key("Ctrl+Enter")
+  assert.equal(v.find(id + "-r2").due, T.addDays(TODAY, 7))
 })
 
 test("the typed task leaves Someday with a star or a due date", () => {

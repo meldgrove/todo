@@ -141,11 +141,12 @@ fun TaskScreen(app: TodoApp, task: Task, today: LocalDate, onBack: () -> Unit) {
             )
             FlowRow(Modifier.padding(horizontal = 8.dp), Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
                 Row(Modifier.padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(!task.open, { done -> app.edit { it.setDone(id, done, System.currentTimeMillis()) } })
+                    Checkbox(!task.open, { done -> app.setDone(id, done) })
                     Text(stringResource(R.string.done))
                 }
                 StartButton(if (task.someday) SOMEDAY else task.startDate?.toString(), today, enabled = task.open) { day -> app.edit { it.setStart(id, day) } }
                 DueButton(task.dueDate, today, enabled = task.open) { day -> app.edit { it.setDue(id, day) } }
+                RepeatButton(task.repeat, enabled = task.open) { repeat -> app.edit { it.setRepeat(id, repeat) } }
             }
             TextField(
                 description.text, description::type, Modifier.fillMaxWidth().onFocusChanged { if (!it.isFocused) description.leave(task.description) },

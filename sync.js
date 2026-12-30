@@ -34,13 +34,16 @@ var RECORD_VERSION = 1
 // In every record.
 var FIRST_FIELDS = ["text", "description", "due", "starred", "doneAt"]
 // Added since, with their value until somebody changes it.
-var ADDED = { start: null }
+var ADDED = { start: null, repeat: null }
 var FIELDS = FIRST_FIELDS.concat(Object.keys(ADDED))
 var STAMP = /^\d{13}-[0-9a-f]{4}-[a-z0-9]{8}$/
 // The device in stamps of changes made before sync was turned on.
 var BEFORE_SYNC = "00000000"
 // The stamp of an added field that nobody has changed. Any other is later.
 var NEVER = "0000000000000-0000-00000000"
+// The stamp of the task after a repeating one: devices that finish it at the
+// same time make the same task, and any change to it is later.
+var NEXT = "0000000000001-0000-00000000"
 // The last time a date can hold.
 var MAX_TIME = 8640000000000000
 
@@ -198,7 +201,7 @@ function changed(before, after, sync, now) {
     var touched = false
     FIELDS.forEach(function(f) {
       if (was && was[f] === t[f]) return
-      mine[f] = !was && has(ADDED, f) && t[f] === ADDED[f] ? NEVER : clock
+      mine[f] = was ? clock : newStamp(t, f, clock)
       touched = true
     })
     if (!touched) return
@@ -216,6 +219,11 @@ function changed(before, after, sync, now) {
     any = true
   }
   return any ? change(sync, { clock: clock, stamps: stamps, extra: extra, deleted: deleted, pending: pending }) : sync
+}
+
+// The stamp of a field of a new task.
+function newStamp(task, f, clock) {
+  return has(ADDED, f) && task[f] === ADDED[f] ? NEVER : Tasks.isNext(task.id) ? NEXT : clock
 }
 
 // ---- records ----------------------------------------------------------------
@@ -320,7 +328,9 @@ function sent(tasks, sync, acks) {
 // could not be decrypted. Returns { tasks, sync, skipped }: tasks is the same
 // list when nothing in it changed; skipped counts records left out.
 //
-// Each field keeps its latest change. A deleted task stays deleted.
+// Each field keeps its latest change. A deleted task stays deleted. When
+// another device finished a repeating task and sent no next one, because its
+// version of To Do has none, it is added here.
 function merge(tasks, sync, changes) {
   var byId = {}
   tasks.forEach(function(t) { byId[t.id] = t })
@@ -330,6 +340,7 @@ function merge(tasks, sync, changes) {
   })
   var replaced = {}
   var added = []
+  var finished = {}
   var touched = false
   var skipped = 0
 
@@ -405,6 +416,7 @@ function merge(tasks, sync, changes) {
       newer = true
     }
     if (differs) {
+      if (mine.doneAt === null && task.doneAt !== null) finished[id] = true
       byId[id] = task
       replaced[id] = true
       touched = true
@@ -416,6 +428,17 @@ function merge(tasks, sync, changes) {
   })
 
   if (!touched) return { tasks: tasks, sync: next, skipped: skipped }
+  for (var f in finished) {
+    var done = byId[f]
+    var follower = done && done.doneAt !== null ? Tasks.nextTask(done, Tasks.nextId(done, next.deleted)) : null
+    if (!follower || byId[follower.id]) continue
+    byId[follower.id] = follower
+    added.push(follower.id)
+    next.stamps[follower.id] = {}
+    FIELDS.forEach(function(field) { next.stamps[follower.id][field] = newStamp(follower, field, NEXT) })
+    next.clock = later(next.clock, NEXT)
+    next.pending[follower.id] = true
+  }
   var out = []
   added.forEach(function(id) { if (byId[id]) out.unshift(byId[id]) })
   tasks.forEach(function(t) { if (byId[t.id]) out.push(replaced[t.id] ? byId[t.id] : t) })

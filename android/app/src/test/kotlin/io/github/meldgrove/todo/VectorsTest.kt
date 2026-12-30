@@ -2,6 +2,7 @@ package io.github.meldgrove.todo
 
 import java.io.File
 import java.time.LocalDate
+import java.time.ZoneId
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -59,6 +60,28 @@ class VectorsTest {
         it.get("due").jsonArray.forEach { to -> assertEquals("$to", readTask(to.get("task")), list.setDue("t1", to.get("to").string()?.let(LocalDate::parse)).single()) }
         assertEquals("$it", readTask(it.get("star")), list.toggleStar("t1").single())
         assertEquals("$it", readTask(it.get("add"))!!.copy(id = ""), emptyList<Task>().add(list.single(), list.single().createdAt, 0).single().copy(id = ""))
+    }
+
+    @Test fun repeats() = list("repeats").forEach {
+        val doneAt = LocalDate.parse(it.text("done")).atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val next = nextTask(Task("t1", "Task", "Note", it.get("start").string(), it.get("due").string(), it.text("repeat"), true, 1, doneAt), "t1-r2")
+        val expected = it.get("next").takeUnless { next -> next is JsonNull }
+        assertEquals("$it", expected?.let { to -> Task("t1-r2", "Task", "Note", to.get("start").string(), to.get("due").string(), to.text("repeat"), false, doneAt) }, next)
+    }
+
+    @Test fun turns() {
+        val turns = vectors.getValue("turns")
+        val task = readTask(turns.get("task"))!!
+        val now = turns.get("now").long()!!
+        fun check(name: String, list: List<Task>) = assertEquals(name, turns.get(name).toString(), list.joinToString(",", "[", "]") { """["${it.id}",${!it.open}]""" })
+        val done = listOf(task).setDone("t1", true, now)
+        val edited = done.edit("t1-r2", "Changed", "")
+        check("done", done)
+        check("undone", done.setDone("t1", false, 0))
+        check("undoneEdited", edited.setDone("t1", false, 0))
+        check("deleted", listOf(task).setDone("t1", true, now, setOf("t1-r2", "t1-r3")))
+        check("twice", done.setDone("t1-r2", true, now + 5))
+        check("there", edited.setDone("t1", false, 0).setDone("t1", true, now))
     }
 
     @Test fun files() = list("files").forEach {

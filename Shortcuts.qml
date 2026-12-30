@@ -34,6 +34,7 @@ FocusScope {
       { keys: ["Enter"], text: "Open the selected task (nothing typed)" },
       { keys: ["Ctrl+S"], text: "Start date of the selected or typed task" },
       { keys: ["Ctrl+D"], text: "Due date of the selected or typed task" },
+      { keys: ["Ctrl+R"], text: "How often the selected or typed task repeats" },
       { keys: ["Ctrl+F"], text: "Star or unstar the selected or typed task" },
       { keys: ["Ctrl+Enter"], text: "Finish the selected task" }
     ].concat(inWindow ? [

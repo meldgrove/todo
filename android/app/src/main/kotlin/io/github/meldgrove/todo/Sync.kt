@@ -19,11 +19,14 @@ private val stampFormat = Regex("""\d{13}-[0-9a-f]{4}-[a-z0-9]{8}""")
 /** The stamp of an added field that nobody has changed. Any other is later. */
 private const val NEVER = "0000000000000-0000-00000000"
 
+/** The stamp of the task after a repeating one: devices that finish it at the same time make the same task. */
+private const val NEXT = "0000000000001-0000-00000000"
+
 /** In every record. */
 private val firstFields = listOf("text", "description", "due", "starred", "doneAt")
 
 /** Added since, with their value until somebody changes it. */
-private val addedFields = mapOf<String, Any?>("start" to null)
+private val addedFields = mapOf<String, Any?>("start" to null, "repeat" to null)
 val fieldNames = firstFields + addedFields.keys
 
 private fun Task.field(name: String): Any? = when (name) {
@@ -31,6 +34,7 @@ private fun Task.field(name: String): Any? = when (name) {
     "description" -> description
     "start" -> start
     "due" -> due
+    "repeat" -> repeat
     "starred" -> starred
     else -> doneAt
 }
@@ -40,6 +44,7 @@ private fun Task.with(name: String, from: Task) = when (name) {
     "description" -> copy(description = from.description)
     "start" -> copy(start = from.start)
     "due" -> copy(due = from.due)
+    "repeat" -> copy(repeat = from.repeat)
     "starred" -> copy(starred = from.starred)
     else -> copy(doneAt = from.doneAt)
 }
@@ -167,6 +172,9 @@ fun startSync(tasks: List<Task>, device: String): SyncState {
     return SyncState(device, clock = stamps.values.flatMap { it.values }.maxOrNull() ?: "", stamps = stamps, pending = tasks.mapTo(mutableSetOf()) { it.id })
 }
 
+/** The stamp of a field of a new task. */
+private fun newStamp(task: Task, name: String, clock: String) = if (task.untouched(name)) NEVER else if (isNext(task.id)) NEXT else clock
+
 /** The state after this device changed the tasks. */
 fun SyncState.changed(before: List<Task>, after: List<Task>, now: Long): SyncState {
     if (before === after) return this
@@ -179,7 +187,7 @@ fun SyncState.changed(before: List<Task>, after: List<Task>, now: Long): SyncSta
         val was = old.remove(task.id)
         val touched = fieldNames.filter { was == null || was.field(it) != task.field(it) }
         if (touched.isEmpty()) continue
-        stamps[task.id] = (if (was == null) emptyMap() else stamps.getValue(task.id)) + touched.associateWith { if (was == null && task.untouched(it)) NEVER else clock }
+        stamps[task.id] = (if (was == null) emptyMap() else stamps.getValue(task.id)) + touched.associateWith { if (was == null) newStamp(task, it, clock) else clock }
         pending += task.id
         any = true
     }
@@ -251,9 +259,10 @@ internal fun readTask(id: String, created: JsonElement?, value: (String) -> Json
     val description = value("description").string()?.takeIf { cleanDescription(it) == it } ?: return null
     val start = value("start").let { if (it is JsonNull) null else it.string()?.takeIf(::isStart) ?: return null }
     val due = value("due").let { if (it is JsonNull) null else it.string()?.takeIf(::isDay) ?: return null }
+    val repeat = value("repeat").let { if (it is JsonNull) null else it.string()?.takeIf(::isRepeat) ?: return null }
     val starred = value("starred").boolean() ?: return null
     val doneAt = value("doneAt").let { if (it is JsonNull) null else it.long()?.takeIf { ms -> ms in 1..MAX_TIME } ?: return null }
-    return Task(id, text, description, start, due, starred, createdAt, doneAt)
+    return Task(id, text, description, start, due, repeat, starred, createdAt, doneAt)
 }
 
 // ---- the hub --------------------------------------------------------------------------
@@ -278,7 +287,10 @@ fun SyncState.sent(acks: List<Ack>) = copy(
     cursor = maxOf(cursor, acks.maxOfOrNull { it.seq } ?: 0),
 )
 
-/** Each field keeps its latest change. A deleted task stays deleted. */
+/**
+ * Each field keeps its latest change. A deleted task stays deleted. When another device finished a repeating task and sent no next one,
+ * because its version of To Do has none, it is added here.
+ */
 fun TaskList.merge(changes: List<Change>): TaskList {
     val old = sync!!
     val byId = tasks.associateByTo(mutableMapOf()) { it.id }
@@ -290,6 +302,7 @@ fun TaskList.merge(changes: List<Change>): TaskList {
     var clock = old.clock
     var cursor = old.cursor
     val added = mutableListOf<String>()
+    val finished = linkedSetOf<String>()
 
     for (change in changes) {
         cursor = maxOf(cursor, change.seq)
@@ -348,10 +361,20 @@ fun TaskList.merge(changes: List<Change>): TaskList {
         if (record.task.createdAt < task.createdAt) task = task.copy(createdAt = record.task.createdAt)
         else if (record.task.createdAt > task.createdAt) newer = true
 
+        if (mine.open && !task.open) finished += id
         byId[id] = task
         stamps[id] = merged
         if (others.isNotEmpty()) extra[id] = others
         if (newer) pending += id else pending -= id
+    }
+
+    for (id in finished) {
+        val next = byId[id]?.let { nextTask(it, nextId(id, deleted.keys)) }?.takeIf { it.id !in byId } ?: continue
+        byId[next.id] = next
+        added += next.id
+        stamps[next.id] = fieldNames.associateWith { newStamp(next, it, NEXT) }
+        clock = maxOf(clock, NEXT)
+        pending += next.id
     }
 
     val list = added.asReversed().mapNotNull { byId.remove(it) } + tasks.mapNotNull { byId[it.id] }

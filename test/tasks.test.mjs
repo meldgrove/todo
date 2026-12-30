@@ -19,7 +19,7 @@ const NOW = new Date(2026, 10, 14, 9, 30).getTime() // Sat 14 Nov 2026, 09:30
 const TODAY = "2026-11-14"
 
 function task(over) {
-  return { id: "a", text: "Task", description: "", start: null, due: null, starred: false, createdAt: 1, doneAt: null, ...over }
+  return { id: "a", text: "Task", description: "", start: null, due: null, repeat: null, starred: false, createdAt: 1, doneAt: null, ...over }
 }
 
 test("date keys are local calendar days and reject impossible dates", () => {
@@ -84,12 +84,12 @@ test("parseStore accepts an empty file and refuses what it cannot read", () => {
 test("parseStore refuses a file with any task it cannot read back exactly", () => {
   const good = {
     id: "a", text: "Call the bank", description: "Ask about the fee.\n\nAccount ending 4711",
-    start: "2026-11-10", due: "2026-11-20", starred: true, createdAt: 5, doneAt: null
+    start: "2026-11-10", due: "2026-11-20", repeat: "1m@31", starred: true, createdAt: 5, doneAt: null
   }
   const file = (...tasks) => JSON.stringify({ version: 4, tasks })
   assert.deepEqual(plain(T.parseStore(file(good))).tasks, [good])
   assert.deepEqual(plain(T.parseStore(file({ id: "b", text: "Short", createdAt: 7 }))).tasks, [
-    { id: "b", text: "Short", description: "", start: null, due: null, starred: false, createdAt: 7, doneAt: null }
+    { id: "b", text: "Short", description: "", start: null, due: null, repeat: null, starred: false, createdAt: 7, doneAt: null }
   ])
   const bad = [
     "not an object",
@@ -287,6 +287,60 @@ test("a typed start date can be someday", () => {
   for (const text of ["someday", " Some", "irgendwann"]) assert.equal(T.parseStart(text, TODAY), "someday")
   assert.equal(T.parseStart("so", TODAY), T.parseDate("so", TODAY))
   assert.equal(T.parseDate("someday", TODAY), null)
+})
+
+const turn = (over, day) => {
+  const next = T.nextTask(task({ ...over, doneAt: new Date(`${day}T09:00:00`).getTime() }), "a-r2")
+  return next && [next.start, next.due, next.repeat]
+}
+
+test("a repeating task comes back on its next turn after today", () => {
+  const weekly = { repeat: "1w", due: "2026-11-16" }
+  // Early, on the day, and three turns late.
+  assert.deepEqual(turn(weekly, "2026-11-14"), [null, "2026-11-23", "1w"])
+  assert.deepEqual(turn(weekly, "2026-11-16"), [null, "2026-11-23", "1w"])
+  assert.deepEqual(turn(weekly, "2026-12-08"), [null, "2026-12-14", "1w"])
+  assert.deepEqual(turn({ repeat: "2w+", due: "2026-11-16" }, "2026-12-08"), [null, "2026-12-22", "2w+"])
+  // The start date keeps its distance, or repeats alone.
+  assert.deepEqual(turn({ ...weekly, start: "2026-11-12" }, "2026-11-16"), ["2026-11-19", "2026-11-23", "1w"])
+  assert.deepEqual(turn({ repeat: "1d", start: "2026-11-12" }, "2026-11-16"), ["2026-11-17", null, "1d"])
+  assert.deepEqual(turn({ repeat: "1d" }, "2026-11-16"), ["2026-11-17", null, "1d"])
+  assert.deepEqual(turn({ repeat: "1y", due: "2026-11-16" }, "2026-11-16"), [null, "2027-11-16", "1y"])
+  assert.equal(turn({ due: "2026-11-16" }, "2026-11-16"), null)
+})
+
+test("a task that repeats on the 31st returns there after a short month", () => {
+  assert.deepEqual(turn({ repeat: "1m", due: "2027-01-31" }, "2027-01-31"), [null, "2027-02-28", "1m@31"])
+  assert.deepEqual(turn({ repeat: "1m@31", due: "2027-02-28" }, "2027-02-28"), [null, "2027-03-31", "1m"])
+  assert.deepEqual(turn({ repeat: "1y", due: "2028-02-29" }, "2028-02-29"), [null, "2029-02-28", "1y@29"])
+  // A new date sets a new day.
+  const [moved] = T.setDue([task({ repeat: "1m@31", due: "2027-02-28" })], "a", "2027-02-15")
+  assert.equal(moved.repeat, "1m")
+  assert.equal(T.setStart([moved], "a", "2027-02-01")[0].repeat, "1m")
+})
+
+test("finishing a repeating task adds the next one, opening it again takes it away", () => {
+  const list = [task({ repeat: "1w", due: TODAY, starred: true, description: "Note" })]
+  const done = T.setDone(list, "a", true, NOW)
+  assert.deepEqual(plain(done).map((t) => [t.id, t.doneAt !== null, t.starred, t.description]), [["a-r2", false, false, "Note"], ["a", true, true, "Note"]])
+  assert.deepEqual(plain(T.setDone(done, "a", false, NOW)), plain(list))
+  // Changed since: both stay, and finishing again adds nothing.
+  const changed = T.toggleStar(done, "a-r2")
+  const both = T.setDone(changed, "a", false, NOW)
+  assert.equal(both.length, 2)
+  assert.equal(T.setDone(both, "a", true, NOW).length, 2)
+  assert.equal(T.setDone(done, "a", true, NOW), done)
+})
+
+test("typed repeats and their labels", () => {
+  const cases = {
+    "week": "1w", "every 2 weeks": "2w", "monthly": "1m", "täglich": "1d", "alle 3 Monate": "3m", "jedes Jahr": "1y", "2w": "2w",
+    "10 days after done": "10d+", "2 wochen nach Erledigung": "2w+", "1m+": "1m+", "never": "", "": null, "0 days": null, "sometimes": null, "1000 days": null, "after": null
+  }
+  for (const [text, repeat] of Object.entries(cases)) assert.equal(T.parseRepeat(text), repeat, text)
+  const labels = { "1w": "every week", "2w": "every 2 weeks", "1m@31": "every month", "1d+": "1 day after done", "3m+": "3 months after done" }
+  for (const [repeat, label] of Object.entries(labels)) assert.equal(T.repeatLabel(repeat), label)
+  assert.equal(T.repeatLabel(null), "")
 })
 
 test("start labels", () => {

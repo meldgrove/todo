@@ -110,8 +110,9 @@ fun Screens(app: TodoApp) {
 
 private val noTask = Task("", "", createdAt = 0)
 
-private val draftSaver = listSaver<Task, Any?>({ listOf(it.text, it.description, it.start, it.due, it.starred) }) {
-    noTask.copy(text = it[0] as String, description = it[1] as String, start = it[2] as String?, due = it[3] as String?, starred = it[4] as Boolean)
+private val draftSaver = listSaver<Task, Any?>({ listOf(it.text, it.description, it.start, it.due, it.repeat, it.starred) }) {
+    noTask.copy(text = it[0] as String, description = it[1] as String, start = it[2] as String?, due = it[3] as String?,
+        repeat = it[4] as String?, starred = it[5] as Boolean)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -133,12 +134,12 @@ private fun ListScreen(app: TodoApp, list: TaskList, today: LocalDate, onOpen: (
     val focus = remember(list.tasks, today) { list.tasks.focusGroups(today) }
 
     fun tick(task: Task) {
-        app.edit { it.setDone(task.id, task.open, System.currentTimeMillis()) }
+        app.setDone(task.id, task.open)
         if (!task.open) return
         scope.launch {
             snackbar.currentSnackbarData?.dismiss()
             val answer = snackbar.showSnackbar(resources.getString(R.string.task_done), resources.getString(R.string.undo), duration = SnackbarDuration.Short)
-            if (answer == SnackbarResult.ActionPerformed) app.edit { it.setDone(task.id, false, 0) }
+            if (answer == SnackbarResult.ActionPerformed) app.setDone(task.id, false)
         }
     }
 
@@ -239,7 +240,7 @@ private fun TaskRow(task: Task, today: LocalDate, onOpen: () -> Unit, onTick: ()
         Checkbox(!task.open, { onTick() }, Modifier.semantics { contentDescription = "$markDone: ${task.text}" })
         Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
             Text(task.text, maxLines = 2, overflow = TextOverflow.Ellipsis, color = if (task.open) Color.Unspecified else MaterialTheme.colorScheme.onSurfaceVariant)
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 // Once a task has started, only its due date matters.
                 task.startDate?.takeIf { task.open && it > today }?.let { Detail(startLabel(it, today)) }
                 task.dueDate?.let { day ->
@@ -251,6 +252,9 @@ private fun TaskRow(task: Task, today: LocalDate, onOpen: () -> Unit, onTick: ()
                             else -> MaterialTheme.colorScheme.error
                         },
                     )
+                }
+                task.repeat?.takeIf { task.open }?.let(Repeat::parse)?.let {
+                    Icon(painterResource(R.drawable.ic_repeat), repeatLabel(it), Modifier.size(14.dp), MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
@@ -325,6 +329,7 @@ private fun AddSheet(new: Task, today: LocalDate, onChange: (Task) -> Unit, onCl
                     StarButton(new.starred) { onChange(new.withStar(!new.starred)) }
                     StartButton(new.start, today) { onChange(new.withStart(it)) }
                     DueButton(new.dueDate, today) { onChange(new.withDue(it)) }
+                    RepeatButton(new.repeat) { onChange(new.copy(repeat = it?.toString())) }
                 }
                 Button(::add, enabled = ready) { Text(stringResource(R.string.add)) }
             }

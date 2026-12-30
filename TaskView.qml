@@ -24,7 +24,7 @@ FocusScope {
   readonly property bool inWindow: surface === "window"
   readonly property bool quickAdd: surface === "add"
   // The list rules' state (list.js): tab, selectedId, shortcutsShown,
-  // describing, newStart, newDue, newStarred, pickerTarget, pickerField.
+  // describing, newStart, newDue, newRepeat, newStarred, pickerTarget, pickerField.
   property var ui: List.initial("window")
   // Where the date picker may open. Unset, it is the whole window.
   property Item popupBounds: null
@@ -122,6 +122,7 @@ FocusScope {
     if (mods & Qt.ControlModifier) {
       if (key === Qt.Key_S) return "Ctrl+S"
       if (key === Qt.Key_D) return "Ctrl+D"
+      if (key === Qt.Key_R) return "Ctrl+R"
       if (key === Qt.Key_F) return "Ctrl+F"
       if (key === Qt.Key_Return || key === Qt.Key_Enter) return "Ctrl+Enter"
       if (key === Qt.Key_Question || (key === Qt.Key_Slash && (mods & Qt.ShiftModifier))) return "Ctrl+?"
@@ -164,8 +165,8 @@ FocusScope {
   // request: { target, field, current } from list.js.
   function openPicker(request, anchor) {
     picker.today = store.today
-    picker.purpose = request.field === "start" ? "Start" : "Due"
-    picker.anchorItem = anchor || rowItemFor(request.target) || (request.field === "start" ? newStartButton : newDueButton)
+    picker.field = request.field
+    picker.anchorItem = anchor || rowItemFor(request.target) || { start: newStartButton, due: newDueButton, repeat: newRepeatButton }[request.field]
     picker.openFor(request.current)
   }
 
@@ -325,6 +326,17 @@ FocusScope {
         fontFamily: view.fontFamily
         tooltipText: "Due date (Ctrl+D)"
         onClicked: view.send({ type: "pickDate", field: "due", id: "" }, newDueButton)
+      }
+      Ui.Button {
+        id: newRepeatButton
+        iconText: "\udb81\udc56"
+        text: Tasks.repeatLabel(view.ui.newRepeat)
+        bordered: true
+        selected: view.ui.newRepeat !== ""
+        foreground: view.foreground
+        fontFamily: view.fontFamily
+        tooltipText: "Repeat (Ctrl+R)"
+        onClicked: view.send({ type: "pickDate", field: "repeat", id: "" }, newRepeatButton)
       }
       Ui.Button {
         iconText: ""
@@ -590,6 +602,27 @@ FocusScope {
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
             onClicked: view.send({ type: "pickDate", field: "start", id: rowItem.task.id }, startChip)
+          }
+        }
+
+        // Repeats: click to change.
+        Text {
+          id: repeatIcon
+          Layout.alignment: Qt.AlignVCenter
+          visible: !rowItem.done && !!rowItem.task && rowItem.task.repeat !== null
+          textFormat: Text.PlainText
+          text: "\udb81\udc56"
+          color: repeatMouse.containsMouse ? view.foreground : view.dim
+          font.family: view.fontFamily
+          font.pixelSize: Style.font.caption
+
+          MouseArea {
+            id: repeatMouse
+            anchors.fill: parent
+            anchors.margins: -Style.spacing.sm
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: view.send({ type: "pickDate", field: "repeat", id: rowItem.task.id }, repeatIcon)
           }
         }
 

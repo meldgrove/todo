@@ -19,8 +19,8 @@ have to be online at the same time.
 
 ## Which change wins
 
-Each field of a task (`text`, `description`, `start`, `due`, `starred`,
-`doneAt`) carries a stamp of its last change:
+Each field of a task (`text`, `description`, `start`, `due`, `repeat`,
+`starred`, `doneAt`) carries a stamp of its last change:
 
     1800000000000-0000-k3v9x2ab
     ms since 1970 counter device
@@ -36,7 +36,13 @@ Each field of a task (`text`, `description`, `start`, `due`, `starred`,
   both sides. Tasks from before have stamps of when they were created or done,
   with the device `00000000`. Equal stamps with different values (copies of
   one tasks file) are settled the same way everywhere (`outranks`).
-- **Newer versions may add fields**, as they did with `start`. A version that
+- **A repeating task has one next task.** Its id follows from the finished
+  one (`t1`, `t1-r2`, `t1-r3`) and its fields get the earliest possible stamp,
+  so two devices that finish the same task make the same next one, and any
+  change to it wins. When a version without repeats finishes the task, the
+  next device that gets the change adds the next one.
+- **Newer versions may add fields**, as they did with `start` and
+  `repeat`. A version that
   does not know a field keeps and returns it. After an update it uses what it
   kept. A record without an added field says nobody has set it; any value
   somebody set wins over that. A record it cannot read is skipped, not deleted.
