@@ -4,18 +4,16 @@
     <string name="to_do">Offen</string>
     <string name="done">Erledigt</string>
     <string name="starred">Markiert</string>
-    <string name="overdue">Überfällig</string>
     <string name="today">Heute</string>
     <string name="tomorrow">Morgen</string>
     <string name="yesterday">Gestern</string>
     <string name="upcoming">Demnächst</string>
-    <string name="no_date">Ohne Datum</string>
     <string name="someday">Irgendwann</string>
     <string name="search">Suchen</string>
-    <string name="search_hint">Findet Wörter in Titeln, Beschreibungen und Checklisten.</string>
+    <string name="search_hint">Findet Wörter in Titeln, Notizen und Checklisten.</string>
     <string name="search_empty">Nichts gefunden.</string>
     <string name="clear_search">Suche leeren</string>
-    <string name="edit_description">Beschreibung bearbeiten</string>
+    <string name="edit_description">Notizen bearbeiten</string>
     <string name="add_checklist">Checkliste</string>
     <string name="add_item">Punkt hinzufügen</string>
     <string name="move">Verschieben</string>
@@ -37,17 +35,77 @@
     <plurals name="after_weeks"><item quantity="one">%d Woche nach Erledigung</item><item quantity="other">%d Wochen nach Erledigung</item></plurals>
     <plurals name="after_months"><item quantity="one">%d Monat nach Erledigung</item><item quantity="other">%d Monate nach Erledigung</item></plurals>
     <plurals name="after_years"><item quantity="one">%d Jahr nach Erledigung</item><item quantity="other">%d Jahre nach Erledigung</item></plurals>
-    <string name="next_monday">Nächsten Montag</string>
-    <string name="focus_empty">Nichts markiert, fällig oder begonnen</string>
-    <string name="to_do_empty">Keine offenen Aufgaben</string>
+    <string name="focus_empty">Das war alles für heute.</string>
     <string name="done_empty">Noch nichts erledigt</string>
+    <string name="inbox">Eingang</string>
+    <string name="anytime">Jederzeit</string>
+    <string name="projects">Projekte</string>
+    <string name="tasks">Aufgaben</string>
+    <string name="areas_and_projects">Bereiche und Projekte</string>
+    <string name="project">Projekt</string>
+    <string name="area">Bereich</string>
+    <string name="project_help">Etwas mit einem Ende: Es enthält Aufgaben und, wenn du magst, Überschriften.</string>
+    <string name="area_help">Ein Teil deines Lebens, der weitergeht, wie Zuhause oder Arbeit. Er enthält Projekte und Aufgaben.</string>
+    <string name="new_place">Neu …</string>
+    <string name="new_project">Neues Projekt</string>
+    <string name="new_area">Neuer Bereich</string>
+    <string name="new_heading">Neue Überschrift</string>
+    <string name="create">Anlegen</string>
+    <string name="name">Name</string>
+    <string name="rename">Umbenennen</string>
+    <string name="new_task">Neue Aufgabe</string>
+    <string name="added_to">Hinzugefügt zu %1$s</string>
+    <string name="plan">Wann</string>
+    <string name="pick_day">Tag wählen</string>
+    <string name="no_day">Kein Tag</string>
+    <string name="monday">Montag</string>
+    <string name="due_date">Fälligkeit</string>
+    <string name="no_due_date">Nicht fällig</string>
+    <string name="due_day">fällig %1$s</string>
+    <string name="due_here">fällig</string>
+    <string name="due_moved">Fälligkeit mit verschoben</string>
+    <string name="due_removed">Fälligkeit entfernt</string>
+    <string name="star_removed">Markierung entfernt</string>
+    <string name="place">Projekt oder Bereich</string>
+    <string name="move_to">Verschieben nach</string>
+    <string name="move_to_area">In einen Bereich verschieben</string>
+    <string name="no_place">Kein Projekt oder Bereich</string>
+    <string name="no_area">Kein Bereich</string>
+    <string name="no_places_yet">Es gibt noch keine Projekte oder Bereiche. Lege in der Seitenleiste welche an.</string>
+    <string name="moved_to">Verschoben nach %1$s</string>
+    <string name="moved_out">Herausgenommen</string>
+    <string name="note">Notiz</string>
+    <string name="mark_open">Wieder öffnen</string>
+    <string name="open_again">Wieder offen</string>
+    <string name="finish_project">Projekt abschließen</string>
+    <string name="finish_title">Dieses Projekt abschließen?</string>
+    <string name="project_done">Projekt erledigt</string>
+    <string name="delete_named">„%1$s“ löschen?</string>
+    <string name="delete_area_text">Die Projekte und Aufgaben darin bleiben, ohne Bereich. Er wird auf allen deinen Geräten gelöscht.</string>
+    <string name="delete_heading_text">Die Aufgaben darunter bleiben im Projekt. Sie wird auf allen deinen Geräten gelöscht.</string>
+    <string name="clear_text">Auch abgeschlossene Projekte. Sie werden auf allen deinen Geräten gelöscht.</string>
+    <string name="lists">Listen</string>
+    <string name="close_lists">Zurück zur Liste</string>
+    <string name="fold">%1$s einklappen</string>
+    <string name="unfold">%1$s ausklappen</string>
+    <string name="more_for">Mehr zu %1$s</string>
+    <string name="select">Auswählen</string>
+    <string name="unselect">Auswahl beenden</string>
+    <string name="inbox_empty">Alles ist einsortiert.</string>
+    <string name="anytime_empty">Hier stehen Aufgaben aus Projekten und Bereichen, die keinen Tag haben.</string>
+    <string name="someday_empty">Für alles, was du jetzt nicht tun, aber auch nicht vergessen willst.</string>
+    <string name="place_empty">Hier sind noch keine Aufgaben.</string>
+    <plurals name="many_tasks"><item quantity="one">%1$d Aufgabe: %2$s</item><item quantity="other">%1$d Aufgaben: %2$s</item></plurals>
+    <plurals name="days_late"><item quantity="one">%d Tag zu spät</item><item quantity="other">%d Tage zu spät</item></plurals>
+    <plurals name="selected"><item quantity="one">%d ausgewählt</item><item quantity="other">%d ausgewählt</item></plurals>
+    <plurals name="in_inbox"><item quantity="one">%d Aufgabe im Eingang</item><item quantity="other">%d Aufgaben im Eingang</item></plurals>
+    <plurals name="finish_text"><item quantity="one">Die offene Aufgabe darin wird auch erledigt.</item><item quantity="other">Die %d offenen Aufgaben darin werden auch erledigt.</item></plurals>
+    <plurals name="delete_many"><item quantity="one">%d Aufgabe löschen?</item><item quantity="other">%d Aufgaben löschen?</item></plurals>
+    <plurals name="delete_project_text"><item quantity="one">Die Aufgabe darin wird mit gelöscht, auf allen deinen Geräten.</item><item quantity="other">Die %d Aufgaben darin werden mit gelöscht, auf allen deinen Geräten.</item></plurals>
     <string name="add_task">Aufgabe hinzufügen</string>
     <string name="add">Hinzufügen</string>
     <string name="title">Titel</string>
-    <string name="description">Beschreibung</string>
-    <string name="start">Beginn</string>
-    <string name="from_day">ab %1$s</string>
-    <string name="since_day">seit %1$s</string>
+    <string name="description">Notizen</string>
     <string name="due">Fällig</string>
     <string name="star">Markieren</string>
     <string name="unstar">Markierung entfernen</string>
@@ -55,9 +113,8 @@
     <string name="close">Schließen</string>
     <string name="delete">Löschen</string>
     <string name="delete_title">Diese Aufgabe löschen?</string>
-    <string name="delete_text">Sie wird auf allen deinen Geräten gelöscht.</string>
+    <string name="delete_text">Das gilt für alle deine Geräte.</string>
     <string name="cancel">Abbrechen</string>
-    <string name="pick_date">Datum wählen</string>
     <string name="type_date">Fr, 15. Jan, in 3 Tagen</string>
     <string name="ok">OK</string>
     <string name="undo">Rückgängig</string>

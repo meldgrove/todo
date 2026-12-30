@@ -190,14 +190,14 @@ private fun TurnedOn(app: TodoApp, status: SyncStatus, busy: Boolean, ask: (susp
     OutlinedButton({ stopping = true }, Modifier.padding(top = 16.dp), enabled = !busy) { Text(stringResource(R.string.stop_syncing)) }
 
     removing?.let { device ->
-        Confirm(R.string.remove_title, stringResource(R.string.remove_text), R.string.remove, onClose = { removing = null }, titleText = stringResource(R.string.remove_title, device.name)) {
+        Confirm(stringResource(R.string.remove_title, device.name), stringResource(R.string.remove_text), R.string.remove, onClose = { removing = null }) {
             ask {
                 config?.removeDevice(device.id)
                 devices = config?.devices().orEmpty()
             }
         }
     }
-    if (stopping) Confirm(R.string.stop_title, stringResource(R.string.stop_text), R.string.stop_syncing, onClose = { stopping = false }) {
+    if (stopping) Confirm(stringResource(R.string.stop_title), stringResource(R.string.stop_text), R.string.stop_syncing, onClose = { stopping = false }) {
         ask { if (!app.sync.leave()) onStillListed() }
     }
 }

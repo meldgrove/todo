@@ -1,5 +1,6 @@
 package io.github.meldgrove.todo
 
+import java.io.Serializable
 import java.text.Normalizer
 import java.time.DateTimeException
 import java.time.Instant
@@ -25,6 +26,9 @@ const val MAX_KNOWN_ITEMS = 400
 /** A start date without a day: not now, but not forgotten. */
 const val SOMEDAY = "someday"
 
+/** A task has none. Areas, projects, and headings are stored next to the tasks in them: see Places.kt. */
+enum class Kind(val key: String) { AREA("area"), PROJECT("project"), HEADING("heading") }
+
 /** due is a local day "YYYY-MM-DD", start too or SOMEDAY; repeat as Repeat reads it; createdAt and doneAt are ms since 1970. */
 data class Task(
     val id: String,
@@ -38,7 +42,13 @@ data class Task(
     val starred: Boolean = false,
     val createdAt: Long,
     val doneAt: Long? = null,
-) {
+    val kind: Kind? = null,
+    /** The id of the area, project, or heading it is in. */
+    val parent: String? = null,
+    /** Its place in a list and in Focus, null until somebody moves it: see orderKey. */
+    val order: String? = null,
+    val focusOrder: String? = null,
+) : Serializable {
     val open get() = doneAt == null
     val startDate: LocalDate? get() = start?.takeIf { it != SOMEDAY }?.let(LocalDate::parse)
     val dueDate: LocalDate? get() = due?.let(LocalDate::parse)
@@ -85,6 +95,11 @@ fun isStart(text: String) = text == SOMEDAY || isDay(text)
 
 val taskId = Regex("[A-Za-z0-9_-]{1,64}")
 
+/** Letters and digits that compare as text. Never ends in 0: nothing would fit before it. */
+private val orderFormat = Regex("[0-9a-z]{0,199}[1-9a-z]")
+
+fun isOrder(text: String) = orderFormat.matches(text)
+
 // ---- repeating ----------------------------------------------------------------
 
 private val repeatFormat = Regex("""([1-9]\d{0,2})([dwmy])(\+|@(?:29|30|31))?""")
@@ -108,7 +123,7 @@ data class Repeat(val every: Int, val unit: Char, val afterDone: Boolean = false
 }
 
 /** A new date sets its own day of the month. */
-private fun withoutDay(repeat: String?) = repeat?.substringBefore('@')
+internal fun withoutDay(repeat: String?) = repeat?.substringBefore('@')
 
 private fun monthsLater(date: LocalDate, months: Long, day: Int): LocalDate =
     YearMonth.from(date).plusMonths(months).let { it.atDay(minOf(day, it.lengthOfMonth())) }
@@ -149,6 +164,7 @@ fun nextTask(task: Task, id: String): Task? {
         id, task.text, task.description, task.checklist.mapValues { "-" + it.value.drop(1) },
         start = (if (task.due != null) early else date)?.toString(), due = if (task.due != null) date.toString() else null,
         repeat = repeat.copy(day = if (short) day else null).toString(), createdAt = task.doneAt,
+        parent = task.parent, order = task.order,
     )
 }
 
@@ -237,7 +253,7 @@ fun List<Task>.moveItem(id: String, item: String, index: Int) = changeItems(id) 
 
 // ---- changes: each returns a new list, or the same when nothing changes -----
 
-private fun List<Task>.change(id: String, change: (Task) -> Task): List<Task> {
+internal fun List<Task>.change(id: String, change: (Task) -> Task): List<Task> {
     val at = indexOfFirst { it.id == id }
     if (at < 0) return this
     val new = change(this[at])
@@ -250,7 +266,7 @@ fun List<Task>.add(draft: Task, now: Long, random: Int): List<Task> {
     if (text.isEmpty()) return this
     val id = "t" + now.toString(36) + random.mod(36 * 36 * 36 * 36).toString(36)
     val start = draft.start.takeIf { it != SOMEDAY || draft.someday }
-    return listOf(draft.copy(id = id, text = text, description = cleanDescription(draft.description), checklist = emptyMap(), start = start, createdAt = now)) + this
+    return listOf(draft.copy(id = id, text = text, description = cleanDescription(draft.description), checklist = emptyMap(), start = start, createdAt = now, order = null, focusOrder = null)) + this
 }
 
 /** An empty title keeps the old one. */
@@ -261,14 +277,15 @@ fun List<Task>.edit(id: String, title: String? = null, description: String? = nu
     )
 }
 
-// A star or a due date brings a task back from Someday, and Someday takes both away.
+// A star or a due date brings a task back from Someday, and Someday takes both away. A new day takes a task's place in Focus away: it may
+// come back much later.
 
 /** start: a day, SOMEDAY, or null. */
-fun Task.withStart(start: String?) = if (start == SOMEDAY) copy(start = SOMEDAY, due = null, repeat = withoutDay(repeat), starred = false)
-    else copy(start = start, repeat = if (due == null) withoutDay(repeat) else repeat)
+fun Task.withStart(start: String?) = if (start == SOMEDAY) copy(start = SOMEDAY, due = null, repeat = withoutDay(repeat), starred = false, focusOrder = null)
+    else copy(start = start, repeat = if (due == null) withoutDay(repeat) else repeat, focusOrder = null)
 
 fun Task.withDue(due: LocalDate?) =
-    copy(due = due?.toString(), start = start.takeIf { due == null || it != SOMEDAY }, repeat = withoutDay(repeat))
+    copy(due = due?.toString(), start = start.takeIf { due == null || it != SOMEDAY }, repeat = withoutDay(repeat), focusOrder = null)
 
 fun Task.withStar(starred: Boolean) = if (!starred) copy(starred = false) else copy(starred = true, start = start.takeIf { it != SOMEDAY })
 
@@ -291,12 +308,8 @@ fun List<Task>.setDone(id: String, done: Boolean, now: Long, deleted: Set<String
     val there = find { it.id == next.id }
     return if (done) if (there == null) listOf(next) + after else after
     // Finished on two devices, createdAt is from the one that was first.
-    else if (there?.copy(createdAt = next.createdAt) == next) after.remove(next.id) else after
+    else if (there?.copy(createdAt = next.createdAt) == next) after.filter { it.id != next.id } else after
 }
-
-fun List<Task>.remove(id: String) = if (any { it.id == id }) filter { it.id != id } else this
-
-fun List<Task>.clearDone() = if (all { it.open }) this else filter { it.open }
 
 // ---- lists ------------------------------------------------------------------
 
@@ -305,12 +318,12 @@ enum class Group(val key: String) {
 }
 
 /** By the day a task comes up, all that have by today alike, then by due date. */
-private fun order(today: LocalDate) = compareBy<Task, LocalDate?>(nullsLast()) { it.planned?.coerceAtLeast(today) }
+internal fun byDay(today: LocalDate) = compareBy<Task, LocalDate?>(nullsLast()) { it.planned?.coerceAtLeast(today) }
     .thenBy(nullsLast()) { it.dueDate }.thenBy { it.createdAt }.thenBy { it.id }
 
 /** Open tasks: starred ones first, then by the day they come up. Without empty groups. */
 fun List<Task>.openGroups(today: LocalDate): Map<Group, List<Task>> =
-    filter { it.open }.sortedWith(order(today)).groupBy { task ->
+    filter { it.open && it.kind == null }.sortedWith(byDay(today)).groupBy { task ->
         val day = task.planned
         when {
             task.starred -> Group.STARRED
@@ -323,8 +336,8 @@ fun List<Task>.openGroups(today: LocalDate): Map<Group, List<Task>> =
         }
     }.toSortedMap()
 
-/** Done tasks, the latest first. */
-fun List<Task>.done() = filter { !it.open }.sortedByDescending { it.doneAt }
+/** Done tasks and projects, the last one first. A project comes before the tasks that were finished with it. */
+fun List<Task>.done() = filter { !it.open && (it.kind == null || it.kind == Kind.PROJECT) }.sortedWith(compareByDescending<Task> { it.doneAt }.thenByDescending { it.kind == Kind.PROJECT })
 
 private val accents = Regex("[\\u0300-\\u036f]")
 private val gaps = Regex("[ \\t\\r\\n\\u00a0]+")
@@ -335,20 +348,24 @@ private fun fold(text: String) = accents.replace(Normalizer.normalize(text.lower
 private fun searchWords(query: String) = fold(query).split(gaps).filter { it.isNotEmpty() }
 private val Task.searchLines get() = description.split('\n') + items.map { it.text }
 
-class Found(val open: List<Task>, val done: List<Task>)
+/** Whether all words of the query are in the title, also as a part of a word. */
+fun Task.matches(query: String) = fold(text).let { title -> searchWords(query).all { it in title } }
+
+class Found(val places: List<Task>, val open: List<Task>, val done: List<Task>)
 
 /**
  * Tasks with every word of the query, also as a part of a word, in the title, the description, or the checklist. Open ones in the order of
- * To do, then done ones; in both, those with all words in the title come first.
+ * To do, then done ones; in both, those with all words in the title come first. places: the areas and projects with all the words in their
+ * name.
  */
 fun List<Task>.search(query: String, today: LocalDate): Found {
     val words = searchWords(query)
-    if (words.isEmpty()) return Found(emptyList(), emptyList())
+    if (words.isEmpty()) return Found(emptyList(), emptyList(), emptyList())
     fun pick(tasks: List<Task>): List<Task> {
-        val (first, others) = tasks.partition { task -> fold(task.text).let { title -> words.all { it in title } } }
+        val (first, others) = tasks.partition { it.matches(query) }
         return first + others.filter { task -> fold(task.text + "\n" + task.searchLines.joinToString("\n")).let { all -> words.all { it in all } } }
     }
-    return Found(pick(openGroups(today).values.flatten()), pick(done()))
+    return Found(filter { it.open && (it.kind == Kind.AREA || it.kind == Kind.PROJECT) && it.matches(query) }, pick(openGroups(today).values.flatten()), pick(done()))
 }
 
 /** The line of the description or the checklist with the first word that the title does not have, or "". A long one starts shortly before it. */
@@ -362,8 +379,3 @@ fun Task.searchExcerpt(query: String): String {
     val start = if (at > 40) says.lastIndexOf(' ', at - 20) else -1
     return (if (start > 0) "…" + says.substring(start + 1) else says).trim(::isJsSpace)
 }
-
-/** Open tasks that are starred, overdue, due today, or have started. */
-fun List<Task>.focusGroups(today: LocalDate) = openGroups(today).filterKeys { it in focusGroups }
-
-private val focusGroups = setOf(Group.STARRED, Group.OVERDUE, Group.TODAY)

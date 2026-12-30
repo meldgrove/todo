@@ -20,7 +20,8 @@ have to be online at the same time.
 ## Which change wins
 
 Each field of a task (`text`, `description`, `start`, `due`, `repeat`,
-`starred`, `doneAt`, and `item-ID` for each checklist item) carries a stamp of its last change:
+`starred`, `doneAt`, `parent`, `order`, `focusOrder`, and `item-ID` for each
+checklist item) carries a stamp of its last change:
 
     1800000000000-0000-k3v9x2ab
     ms since 1970 counter device
@@ -43,6 +44,14 @@ Each field of a task (`text`, `description`, `start`, `due`, `repeat`,
   items, new ones take the ids of removed ones. Devices that each fill a
   checklist at the same time can still make a longer one: then that task waits
   on the device until some of it is removed, and the others go on syncing.
+- **Areas, projects, and headings are records like tasks**, with a `kind`.
+  A task names the one it is in as its `parent`. Two devices can still make
+  what does not fit together: a task moved into a project that the other device
+  deletes. A parent that is gone or of the wrong kind counts as none, so the
+  task is not lost: it is in the inbox, or where its day puts it.
+- **The order made by hand is a text** (`order`, and `focusOrder` for Focus) that lies
+  between those of the neighbours, so moving a task changes only that task.
+  In Focus, the tasks below it that nobody has moved yet get one too.
 - **A repeating task has one next task.** Its id follows from the finished
   one (`t1`, `t1-r2`, `t1-r3`) and its fields get the earliest possible stamp,
   so two devices that finish the same task make the same next one, and any
@@ -52,12 +61,15 @@ Each field of a task (`text`, `description`, `start`, `due`, `repeat`,
   the checklist. A version that does not know a field keeps and returns it. After an update it uses what it
   kept. A record without an added field says nobody has set it; any value
   somebody set wins over that. A record it cannot read is skipped, not deleted.
+  Records of areas, projects, and headings are version 2 (`v`), so a version
+  that does not know them skips them instead of showing them as tasks. After an
+  update, it reads all records again (`records` in the state).
 
 ## Tasks file
 
-The file is saved in version 4. Turning sync on copies it to
+The file is saved in version 5. Turning sync on copies it to
 `tasks-before-sync.json` and adds the state described at the top of
-`sync.js`. Files of versions 1 to 3 are read and saved as version 4, which
+`sync.js`. Files of versions 1 to 4 are read and saved as version 5, which
 older versions of To Do refuse: they would drop the fields they do not know. When a device that syncs finds no state in the file
 (it was moved away, or the copy put back), it starts a new one, as if sync was
 just turned on: the tasks of both sides are kept.

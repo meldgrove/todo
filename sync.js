@@ -23,18 +23,22 @@
 //   deleted  { task id: stamp }
 //   seen     { task id: number of the hub's change this device has merged }
 //   pending  { task id: true }: changed here, not on the hub yet
+//   records  the latest version of records it can read. When that was less,
+//            every change is read again.
 //
 // Record, what devices exchange (encrypted) about one task:
 //   { v: 1, id, createdAt, fields: { field: [value, stamp] } }
 //   { v: 1, id, deleted: stamp }
+// Areas, projects, and headings are the same with v: 2. A version of To Do
+// that does not know them skips those instead of showing them as tasks.
 // A record without one of the ADDED fields or an item comes from a version
 // that does not know it, or nobody has changed it yet.
 
-var RECORD_VERSION = 1
+var RECORD_VERSION = 2
 // In every record.
 var FIRST_FIELDS = ["text", "description", "due", "starred", "doneAt"]
 // Added since, with their value until somebody changes it.
-var ADDED = { start: null, repeat: null }
+var ADDED = { start: null, repeat: null, kind: null, parent: null, order: null, focusOrder: null }
 var FIELDS = FIRST_FIELDS.concat(Object.keys(ADDED))
 // Each checklist item is a field of its own, "item-" and its id. null: removed.
 var ITEM = /^item-[a-z0-9]{1,16}$/
@@ -164,7 +168,7 @@ function firstStamps(task) {
 
 // The state when sync is turned on for these tasks.
 function start(tasks, device) {
-  var sync = { device: device, clock: "", epoch: "", cursor: 0, stamps: {}, extra: {}, deleted: {}, seen: {}, pending: {} }
+  var sync = { device: device, clock: "", epoch: "", cursor: 0, stamps: {}, extra: {}, deleted: {}, seen: {}, pending: {}, records: RECORD_VERSION }
   tasks.forEach(function(t) {
     sync.stamps[t.id] = firstStamps(t)
     for (var f in sync.stamps[t.id]) sync.clock = later(sync.clock, sync.stamps[t.id][f])
@@ -188,6 +192,10 @@ function readState(raw, tasks) {
   sync.stamps = {}
   sync.extra = copy(raw.extra)
   sync.pending = copy(raw.pending)
+  if (raw.records !== RECORD_VERSION) {
+    sync.records = RECORD_VERSION
+    sync.cursor = 0
+  }
   var list = []
   for (var i = 0; i < tasks.length; i++) {
     var task = tasks[i]
@@ -290,11 +298,11 @@ function record(task, sync) {
     var stamp = sync.stamps[task.id][f]
     if (stamp !== NEVER || !has(ADDED, f)) fields[f] = [valueOf(task, f), stamp]
   })
-  return { v: RECORD_VERSION, id: task.id, createdAt: task.createdAt, fields: fields }
+  return { v: task.kind === null ? 1 : 2, id: task.id, createdAt: task.createdAt, fields: fields }
 }
 
 function deletion(id, sync) {
-  return { v: RECORD_VERSION, id: id, deleted: sync.deleted[id] }
+  return { v: 1, id: id, deleted: sync.deleted[id] }
 }
 
 // The latest stamp in a record: which state of the task it is.
@@ -308,7 +316,7 @@ function revision(rec) {
 // Whether a record from another device can be merged. One that a tasks file
 // could not hold is left out, so it never makes the file unreadable.
 function isRecord(rec) {
-  if (!isMap(rec) || rec.v !== RECORD_VERSION || typeof rec.id !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(rec.id)) return false
+  if (!isMap(rec) || (rec.v !== 1 && rec.v !== 2) || !Tasks.isId(rec.id)) return false
   if (rec.deleted !== undefined) return isStamp(rec.deleted)
   if (!isMap(rec.fields)) return false
   for (var f in rec.fields) {

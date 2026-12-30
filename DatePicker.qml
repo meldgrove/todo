@@ -11,10 +11,9 @@ import "tasks.js" as Tasks
 // move the highlighted day, a typed date ("fri", "15 jan") or 1-6 for a quick
 // choice highlights that one, and Enter picks it.
 //
-// It opens below `anchorItem`, or above it when there is more room there, and
-// always stays inside `boundsItem` (the whole window when unset). When even
-// that does not fit, the day cells shrink.
-Popup {
+// When there is not enough room on either side of the anchor, the day cells
+// shrink.
+AnchoredPopup {
   id: picker
 
   // "start", "due", or "repeat", which has no calendar.
@@ -30,20 +29,6 @@ Popup {
   property int firstDayOfWeek: Qt.locale(Commons.I18n.formatLocale).firstDayOfWeek % 7
   property int viewYear: 2026
   property int viewMonth: 0
-
-  property color foreground: Commons.Color.menu.text
-  property color surface: Commons.Color.menu.background
-  property color accent: Commons.Color.accent
-  property color border: Commons.Color.menu.border
-  property color hoverFill: Commons.Color.menu.selectedBackground
-  property string fontFamily: Style.font.family
-
-  property Item anchorItem: null
-  property Item boundsItem: null
-  // Both in the parent's coordinates, measured by place().
-  property rect anchorRect: Qt.rect(0, 0, 0, 0)
-  property rect boundsRect: Qt.rect(0, 0, 0, 0)
-  readonly property int gap: Style.spacing.sm
 
   readonly property var cells: Tasks.monthGrid(viewYear, viewMonth, firstDayOfWeek)
   // The quick choices, in this order on the keys 1 to 6, and 7 for Someday.
@@ -78,40 +63,12 @@ Popup {
     + monthRow.implicitHeight + weekdayHeight + 3 * content.spacing + 6 * days.spacing
   readonly property int weekdayHeight: Math.ceil(captionMetrics.height)
 
-  readonly property real roomBelow: boundsRect.y + boundsRect.height - (anchorRect.y + anchorRect.height + gap)
-  readonly property real roomAbove: anchorRect.y - gap - boundsRect.y
-  readonly property bool opensBelow: {
-    var natural = chromeHeight + 6 * naturalCell
-    return natural <= roomBelow || (natural > roomAbove && roomBelow >= roomAbove)
-  }
+  naturalHeight: chromeHeight + 6 * naturalCell
   readonly property int cellSize: Math.max(minimumCell, Math.min(naturalCell,
-    Math.floor(((opensBelow ? roomBelow : roomAbove) - chromeHeight) / 6),
+    Math.floor((room - chromeHeight) / 6),
     Math.floor((boundsRect.width - chromeWidth) / 7)))
 
   signal picked(string date)
-
-  function clamp(value, low, high) {
-    return Math.max(low, Math.min(value, high))
-  }
-
-  // Measures where the anchor and the bounds are now. Positions come from
-  // the bindings below, so they follow the picker's real size.
-  function place() {
-    var host = parent
-    if (!host) return
-    var bounds = boundsItem
-    if (!bounds) {
-      bounds = host
-      while (bounds.parent) bounds = bounds.parent
-    }
-    var b = bounds.mapToItem(host, 0, 0)
-    boundsRect = Qt.rect(b.x + gap, b.y + gap,
-                         Math.max(0, bounds.width - gap * 2), Math.max(0, bounds.height - gap * 2))
-    if (anchorItem) {
-      var a = anchorItem.mapToItem(host, 0, 0)
-      anchorRect = Qt.rect(a.x, a.y, anchorItem.width, anchorItem.height)
-    }
-  }
 
   function openFor(current) {
     typed.text = ""
@@ -168,43 +125,12 @@ Popup {
     return true
   }
 
-  modal: false
-  focus: true
   onOpened: typed.forceActiveFocus()
-  closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
-  padding: Style.spacing.popupPadding
-
-  width: Math.min(implicitWidth, boundsRect.width)
-  // Right edges line up with the anchor's; below it, or above it.
-  x: clamp(anchorRect.x + anchorRect.width - width,
-           boundsRect.x, boundsRect.x + boundsRect.width - width)
-  y: clamp(opensBelow ? anchorRect.y + anchorRect.height + gap : anchorRect.y - gap - height,
-           boundsRect.y, boundsRect.y + boundsRect.height - height)
-
-  // Follow the anchor while open: the window resizing moves it.
-  Connections {
-    target: picker.opened ? picker.parent : null
-    function onWidthChanged() { picker.place() }
-    function onHeightChanged() { picker.place() }
-  }
-  Connections {
-    target: picker.opened ? picker.anchorItem : null
-    function onXChanged() { picker.place() }
-    function onYChanged() { picker.place() }
-    function onWidthChanged() { picker.place() }
-  }
 
   FontMetrics {
     id: captionMetrics
     font.family: picker.fontFamily
     font.pixelSize: Style.font.caption
-  }
-
-  background: Rectangle {
-    color: picker.surface
-    border.color: picker.border
-    border.width: Math.max(1, Style.normalBorderWidth)
-    radius: Style.cornerRadius
   }
 
   contentItem: ColumnLayout {

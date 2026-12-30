@@ -6,28 +6,37 @@ import { hostname } from "node:os"
 import { createInterface } from "node:readline/promises"
 import { parseArgs } from "node:util"
 import { Device, syncOnce } from "./device.mjs"
-import { Sync, Tasks } from "./engine.mjs"
+import { Places, Sync, Tasks } from "./engine.mjs"
 import { Files } from "./files.mjs"
 import * as Hub from "./hub.mjs"
 
 const USAGE = `Usage: todo COMMAND
 
-  list [--focus | --done | --all] [--json]
+  list [--inbox | --focus | --upcoming | --anytime | --someday | --done | --all]
+          [--in PLACE] [--json]
+  places                  the areas and projects, and how much of each is done
   search WORDS            open and done tasks with all these words in the title,
                           the description, or the checklist
   show ID                 a task with its description and checklist
   add TITLE [--note TEXT] [--item TEXT]... [--start DATE] [--due DATE]
-          [--repeat EVERY] [--star]
+          [--repeat EVERY] [--star] [--in PLACE]
   edit ID [--title TEXT] [--note TEXT] [--item TEXT]... [--start DATE | none]
           [--due DATE | none] [--repeat EVERY | none] [--star | --no-star]
+          [--in PLACE | none]
                           --item: adds to the checklist, once for each item
                           DATE: like 2027-01-15, "15 jan", fri, tomorrow, or "in 3 days";
                           a start can also be someday
                           EVERY: like week, "2 months", or "10 days after done"
+                          PLACE: the name or ID of an area, a project, or a
+                          heading; also PROJECT/HEADING
+  add-area NAME
+  add-project NAME [--in AREA] [--note TEXT] [--due DATE]
+  add-heading NAME --in PROJECT
   check ID NUMBER...      tick checklist items, as show numbers them
   uncheck ID NUMBER...
   done ID...    undo ID...    delete ID...
-                          ID: as list shows it, or its first letters
+                          ID: as list shows it, or its first letters.
+                          --with-tasks: a project with the open tasks in it
 
   setup HUB [--reset]     add the first device; asks for the hub's setup key.
                           --reset: forget what is on the hub and start over
@@ -71,6 +80,17 @@ function find(tasks, prefix) {
   throw new Error(matches.length === 0 ? `No task ${prefix}.` : `More than one task starts with ${prefix}.`)
 }
 
+// The id of an area, a project, or a heading, by its name or id.
+function place(tasks, text, kinds = Tasks.KINDS) {
+  const ids = Object.fromEntries(tasks.map((t) => [t.id, t]))
+  const all = tasks.filter((t) => kinds.includes(t.kind) && t.doneAt === null)
+  const names = (t) => [t.text, ...(t.kind === "heading" && Places.parentOf(ids, t) ? [`${Places.parentOf(ids, t).text}/${t.text}`] : [])].map((name) => name.toLowerCase())
+  const same = (list) => list.length > 0 ? list : null
+  const matches = same(all.filter((t) => t.id === text)) ?? same(all.filter((t) => names(t).includes(text.toLowerCase()))) ?? all.filter((t) => t.id.startsWith(text))
+  if (matches.length === 1) return matches[0].id
+  throw new Error(matches.length === 0 ? `No ${kinds.join(", ").replace(/, ([^,]*)$/, " or $1")} ${text}.` : `More than one is called ${text}. Use its ID, see todo places.`)
+}
+
 // Secrets are asked for or read from a pipe: as arguments, other programs
 // could read them.
 async function ask(question) {
@@ -102,46 +122,70 @@ async function start(config) {
   console.log(`Synced. ${Tasks.countOpen(files.read().tasks)} open tasks.`)
 }
 
-// What list says after a title.
-function details(t) {
+// What list says after a title. ids: to name the place of a task.
+function details(t, ids) {
   const progress = Tasks.progress(t)
   return [
     t.starred && "*",
     progress && `[${progress}]`,
     Tasks.startsLater(t, today()) && ` (${Tasks.startLabel(t.start, today())})`,
     t.due && ` (${Tasks.dueInfo(t.due, today()).label})`,
-    t.repeat && ` (${Tasks.repeatLabel(t.repeat)})`
+    t.repeat && ` (${Tasks.repeatLabel(t.repeat)})`,
+    ids && Places.placeOf(ids, t) && ` in ${Places.placeOf(ids, t).text}`
   ].filter(Boolean).map((text) => ` ${text}`).join("")
 }
 
-function printTasks(sections) {
+function printTasks(sections, all, named = true) {
+  const ids = named ? Object.fromEntries(all.map((t) => [t.id, t])) : null
   for (const section of sections) {
-    console.log(`${section.title}`)
+    if (section.title) console.log(section.title)
     for (const t of section.tasks) {
-      console.log(`  ${t.id}  ${t.doneAt === null ? " " : "x"} ${t.text}${details(t)}`)
+      console.log(`  ${t.id}  ${t.doneAt === null ? " " : "x"} ${t.text}${details(t, ids)}`)
     }
   }
 }
 
 const commands = {
   list(args) {
-    const { values } = parseArgs({ args, options: { focus: { type: "boolean" }, done: { type: "boolean" }, all: { type: "boolean" }, json: { type: "boolean" } } })
+    const flag = { type: "boolean" }
+    const { values } = parseArgs({ args, options: { ...Object.fromEntries(Places.VIEWS.map((view) => [view, flag])), all: flag, json: flag, in: { type: "string" } } })
+    const chosen = [...Places.VIEWS.filter((view) => values[view]), ...(values.in === undefined ? [] : ["in"]), ...(values.all ? ["all"] : [])]
+    if (chosen.length > 1) throw new UsageError("One list at a time.")
     const { tasks } = files.read()
-    const sections = values.focus ? Tasks.focusSections(tasks, today()) : values.done ? Tasks.doneSections(tasks, today())
-      : [...Tasks.openSections(tasks, today()), ...(values.all ? Tasks.doneSections(tasks, today()) : [])]
+    let sections
+    if (values.in !== undefined) {
+      const id = place(tasks, values.in)
+      const heading = Tasks.findTask(tasks, id).kind === "heading"
+      sections = Places.sections(tasks, heading ? Tasks.findTask(tasks, id).parent : id, today()).filter((s) => !heading || s.key === id)
+    } else if (chosen.length === 0 || values.all) {
+      sections = [...Tasks.openSections(tasks, today()), ...(values.all ? Tasks.doneSections(tasks, today()) : [])]
+    } else {
+      sections = Places.sections(tasks, chosen[0], today())
+    }
+    sections = sections.filter((s) => s.tasks.length > 0 || values.in !== undefined)
     if (values.json) console.log(JSON.stringify(sections.flatMap((s) => s.tasks), null, 2))
-    else printTasks(sections)
+    else printTasks(sections, tasks, values.in === undefined && !values.anytime)
+  },
+
+  places() {
+    const { tasks } = files.read()
+    for (const { task: t, inArea } of Places.places(tasks)) {
+      const { done, total } = Places.progressOf(tasks, t.id)
+      console.log(`${t.id}  ${inArea ? "  " : ""}${t.text}${t.kind === "project" ? `  [${done}/${total}]${t.due ? ` (${Tasks.dueInfo(t.due, today()).label})` : ""}` : ""}`)
+    }
   },
 
   search(words) {
     if (words.length === 0) throw new UsageError("Search for what?")
-    printTasks(Tasks.searchSections(files.read().tasks, today(), words.join(" ")))
+    const { tasks } = files.read()
+    printTasks(Tasks.searchSections(tasks, today(), words.join(" ")), tasks)
   },
 
   show([id]) {
     if (!id) throw new UsageError("Which task?")
-    const t = find(files.read().tasks, id)
-    console.log(`${t.text}${details(t)}`)
+    const { tasks } = files.read()
+    const t = find(tasks, id)
+    console.log(`${t.text}${details(t, Object.fromEntries(tasks.map((o) => [o.id, o])))}`)
     if (t.description) console.log(`\n${t.description}`)
     const items = Tasks.itemsOf(t)
     if (items.length > 0) console.log("")
@@ -149,13 +193,13 @@ const commands = {
   },
 
   async add(args) {
-    const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { note: { type: "string" }, item: { type: "string", multiple: true }, start: { type: "string" }, due: { type: "string" }, repeat: { type: "string" }, star: { type: "boolean" } } })
+    const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { note: { type: "string" }, item: { type: "string", multiple: true }, start: { type: "string" }, due: { type: "string" }, repeat: { type: "string" }, star: { type: "boolean" }, in: { type: "string" } } })
     const title = positionals.join(" ")
     if (!Tasks.cleanText(title)) throw new UsageError("A task needs a title.")
     const start = values.start ? day(values.start, Tasks.parseStart) : null
     const due = values.due ? day(values.due) : null
     const { tasks } = await files.edit((list, sync) => {
-      const next = Tasks.addTask(list, { text: title, description: values.note, start, due, repeat: every(values.repeat ?? "none"), starred: values.star }, Date.now(), Math.random())
+      const next = Tasks.addTask(list, { text: title, description: values.note, start, due, repeat: every(values.repeat ?? "none"), starred: values.star, parent: values.in === undefined ? null : place(list, values.in) }, Date.now(), Math.random())
       return next === list ? list : addItems(next, sync, next[0].id, values.item)
     })
     console.log(tasks[0].id)
@@ -163,13 +207,15 @@ const commands = {
   },
 
   async edit(args) {
-    const { values, positionals: [id] } = parseArgs({ args, allowPositionals: true, allowNegative: true, options: { title: { type: "string" }, note: { type: "string" }, item: { type: "string", multiple: true }, start: { type: "string" }, due: { type: "string" }, repeat: { type: "string" }, star: { type: "boolean" } } })
+    const { values, positionals: [id] } = parseArgs({ args, allowPositionals: true, allowNegative: true, options: { title: { type: "string" }, note: { type: "string" }, item: { type: "string", multiple: true }, start: { type: "string" }, due: { type: "string" }, repeat: { type: "string" }, star: { type: "boolean" }, in: { type: "string" } } })
     if (!id) throw new UsageError("Which task?")
     const start = values.start === undefined ? undefined : day(values.start, Tasks.parseStart)
     const due = values.due === undefined ? undefined : day(values.due)
     const repeat = values.repeat === undefined ? undefined : every(values.repeat)
     await files.edit((list, sync) => {
       const task = find(list, id)
+      const no = task.kind === null ? [] : ["item", "start", "repeat", "star", ...(task.kind === "project" ? [] : ["note", "due"])]
+      if (no.some((name) => values[name] !== undefined)) throw new UsageError(`${task.text} is ${task.kind === "area" ? "an area" : `a ${task.kind}`}: it has no ${no.filter((name) => values[name] !== undefined).join(" and ")}.`)
       let next = Tasks.editTask(list, task.id, values.title ?? task.text, values.note ?? task.description)
       next = addItems(next, sync, task.id, values.item)
       if (start !== undefined) next = Tasks.setStart(next, task.id, start)
@@ -177,6 +223,11 @@ const commands = {
       if (repeat !== undefined) next = Tasks.setRepeat(next, task.id, repeat)
       // Someday above may have taken the star away.
       if (values.star !== undefined && values.star !== find(next, task.id).starred) next = Tasks.toggleStar(next, task.id)
+      if (values.in !== undefined) {
+        if (task.kind === "area" || (task.kind === "heading" && values.in === "none")) throw new UsageError(`${task.text} can't be moved there.`)
+        const kinds = task.kind === "project" ? ["area"] : task.kind === "heading" ? ["project"] : Tasks.KINDS
+        next = Places.setParent(next, task.id, values.in === "none" ? null : place(next, values.in, kinds), Date.now())
+      }
       return next
     })
     await send()
@@ -184,9 +235,21 @@ const commands = {
 
   check: (args) => tick(args, true),
   uncheck: (args) => tick(args, false),
-  done: (ids) => each(ids, (list, id, sync) => Tasks.setDone(list, id, true, Date.now(), sync?.deleted)),
-  undo: (ids) => each(ids, (list, id, sync) => Tasks.setDone(list, id, false, Date.now(), sync?.deleted)),
-  delete: (ids) => each(ids, (list, id) => Tasks.removeTask(list, id)),
+  "add-area": (args) => addPlace("area", args),
+  "add-project": (args) => addPlace("project", args),
+  "add-heading": (args) => addPlace("heading", args),
+
+  done: (args) => each(args, (list, task, sync, withTasks) => {
+    if (task.kind === null) return Tasks.setDone(list, task.id, true, Date.now(), sync?.deleted)
+    if (task.kind !== "project") throw new UsageError(`Only tasks and projects can be done, not ${task.text}.`)
+    if (!withTasks && Places.openIn(list, task.id) > 0) throw new UsageError(`${task.text} has open tasks. --with-tasks finishes them too.`)
+    return Places.finishProject(list, task.id, Date.now())
+  }),
+  undo: (args) => each(args, (list, task, sync) => Tasks.setDone(list, task.id, false, Date.now(), sync?.deleted)),
+  delete: (args) => each(args, (list, task, sync, withTasks) => {
+    if (task.kind === "project" && !withTasks && Places.progressOf(list, task.id).total > 0) throw new UsageError(`${task.text} has tasks. --with-tasks deletes them too.`)
+    return Places.remove(list, task.id)
+  }),
 
   async setup(args) {
     const { values, positionals: [hub] } = parseArgs({ args, allowPositionals: true, options: { reset: { type: "boolean" } } })
@@ -249,9 +312,22 @@ const commands = {
   }
 }
 
-async function each(ids, change) {
+async function addPlace(kind, args) {
+  const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { ...(kind !== "area" && { in: { type: "string" } }), ...(kind === "project" && { note: { type: "string" }, due: { type: "string" } }) } })
+  const name = positionals.join(" ")
+  if (!Tasks.cleanText(name)) throw new UsageError("It needs a name.")
+  if (kind === "heading" && !values.in) throw new UsageError("Which project? Use --in.")
+  const due = values.due ? day(values.due) : null
+  const { tasks } = await files.edit((list) =>
+    Tasks.addTask(list, { text: name, kind, description: values.note, due, parent: values.in ? place(list, values.in, [kind === "project" ? "area" : "project"]) : null }, Date.now(), Math.random()))
+  console.log(tasks[0].id)
+  await send()
+}
+
+async function each(args, change) {
+  const { values, positionals: ids } = parseArgs({ args, allowPositionals: true, options: { "with-tasks": { type: "boolean" } } })
   if (ids.length === 0) throw new UsageError("Which task?")
-  await files.edit((list, sync) => ids.reduce((tasks, id) => change(tasks, find(tasks, id).id, sync), list))
+  await files.edit((list, sync) => ids.reduce((tasks, id) => change(tasks, find(tasks, id), sync, values["with-tasks"]), list))
   await send()
 }
 

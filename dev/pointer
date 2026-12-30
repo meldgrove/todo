@@ -4,7 +4,7 @@
 Short-lived virtual pointers (like wlrctl's) come and go before clients
 notice them, so their clicks are lost. This one stays connected and reads
 commands from a FIFO: "move X Y" (absolute, in output pixels), "click",
-"scroll DY".
+"down", "up", "scroll DY".
 Usage: pointer FIFO WIDTH HEIGHT
 """
 import os
@@ -76,6 +76,9 @@ def main():
                     display.flush()
                     time.sleep(0.05)
                     pointer.button(now(), 0x110, 0)
+                    pointer.frame()
+                elif parts[0] in ("down", "up"):
+                    pointer.button(now(), 0x110, 1 if parts[0] == "down" else 0)
                     pointer.frame()
                 elif parts[0] == "scroll":
                     pointer.axis(now(), 0, float(parts[1]))

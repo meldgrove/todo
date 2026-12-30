@@ -10,7 +10,6 @@ import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -39,7 +38,6 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -51,7 +49,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 
 /** The checklist of an opened task: its items, each edited in place and dragged by its handle, and a field that adds more. */
 @Composable
-fun Checklist(app: TodoApp, task: Task) {
+fun Checklist(app: TodoApp, task: Task, modifier: Modifier = Modifier) {
     val id = task.id
     val add = remember { FocusRequester() }
     val focus = LocalFocusManager.current
@@ -84,7 +82,7 @@ fun Checklist(app: TodoApp, task: Task) {
         else app.edit { it.moveItem(id, item, to) }
     }
 
-    Column {
+    Column(modifier) {
         items.forEachIndexed { index, item ->
             key(item.id) {
                 val lifted = dragged == item.id
@@ -127,8 +125,8 @@ private fun ItemRow(app: TodoApp, task: String, item: Item, onEnter: () -> Unit,
     fun leave() = if (cleanItem(draft.text).isEmpty()) remove() else draft.leave(item.text)
     DisposableEffect(item.id) { onDispose { if (cleanItem(draft.text).isEmpty()) remove() } }
 
-    Row(modifier.padding(start = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Checkbox(item.done, { done -> app.edit { it.tickItem(task, item.id, done) } }, Modifier.semantics { contentDescription = item.text })
+    Row(modifier.padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Tick(item.done, item.text, round = true) { done -> app.edit { it.tickItem(task, item.id, done) } }
         ItemField(
             draft.text,
             { text ->
@@ -166,8 +164,8 @@ private fun AddItem(task: String, first: Boolean, count: Int, modifier: Modifier
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { add() }
     DisposableEffect(task) { onDispose { add() } }
 
-    Row(Modifier.padding(start = 8.dp, end = 16.dp).bringIntoViewRequester(view), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(48.dp), Alignment.Center) { Icon(painterResource(R.drawable.ic_add), null, tint = MaterialTheme.colorScheme.outline) }
+    Row(Modifier.padding(end = 16.dp).bringIntoViewRequester(view), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(48.dp), Alignment.Center) { Icon(painterResource(R.drawable.ic_add), null, Modifier.size(20.dp), MaterialTheme.colorScheme.outline) }
         ItemField(
             text,
             {
@@ -187,14 +185,14 @@ private fun AddItem(task: String, first: Boolean, count: Int, modifier: Modifier
 private fun ItemField(text: String, onType: (String) -> Unit, modifier: Modifier, done: Boolean = false, placeholder: String = "") {
     val colors = MaterialTheme.colorScheme
     BasicTextField(
-        text, onType, modifier.tabMovesOn().padding(vertical = 12.dp),
-        textStyle = MaterialTheme.typography.bodyLarge.copy(
+        text, onType, modifier.tabMovesOn().padding(vertical = 14.dp),
+        textStyle = MaterialTheme.typography.bodyMedium.copy(
             color = if (done) colors.onSurfaceVariant else colors.onSurface, textDecoration = if (done) TextDecoration.LineThrough else null,
         ),
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences), cursorBrush = SolidColor(colors.primary),
     ) { field ->
         Box {
-            if (text.isEmpty()) Text(placeholder, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
+            if (text.isEmpty()) Text(placeholder, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
             field()
         }
     }
