@@ -262,7 +262,7 @@ function lists() {
 // Rows let go at another place, in the lists as they were some steps before:
 // what each changed. After some, another one is deleted.
 function drops() {
-  const pick = random(23)
+  const pick = random(26)
   const kinds = [...Array(3).fill("area"), ...Array(7).fill("project"), ...Array(6).fill("heading"), ...Array(24).fill(null)]
   const start = kinds.map((kind, i) => ({
     id: `t${i}`, text: `Task ${i}`, description: "", checklist: {}, start: null, due: null, repeat: null, starred: !kind && pick(3) === 0, createdAt: START + pick(20), doneAt: null, kind,
