@@ -159,6 +159,13 @@ test("in a search, keys act on the selected task and never on the typed one", ()
   assert.equal(v.find("b").doneAt, NOW)
 })
 
+test("when the opened task is deleted elsewhere, typing goes on where it was", () => {
+  const v = view("window")
+  assert.equal(v.send({ type: "taskClosed" }).focus, "new")
+  v.key("Ctrl+K")
+  assert.equal(v.send({ type: "taskClosed" }).focus, "search")
+})
+
 test("a tab or opening the drop-down again ends the search", () => {
   const v = view("window")
   v.key("Ctrl+K")

@@ -150,7 +150,7 @@ function handle(r, event, ctx) {
     back(r)
     return true
   case "taskClosed":
-    r.effects.focus = "new"
+    r.effects.focus = s.searching ? "search" : "new"
     return true
   }
   return false
