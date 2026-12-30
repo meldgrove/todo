@@ -145,7 +145,7 @@ private fun ListScreen(app: TodoApp, list: TaskList, today: LocalDate, onOpen: (
     val open = remember(list.tasks, today) { list.tasks.openGroups(today) }
     val done = remember(list.tasks) { list.tasks.done() }
     val found = remember(list.tasks, today, search) { search?.let { list.tasks.search(it, today) } }
-    val focus = remember(list.tasks, today) { list.tasks.focusGroups(today) }
+    val focus = remember(list.tasks, today) { list.tasks.openGroups(today) }
 
     fun tick(task: Task) {
         app.setDone(task.id, task.open)

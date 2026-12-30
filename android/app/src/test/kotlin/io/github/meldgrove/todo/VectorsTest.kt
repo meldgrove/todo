@@ -51,7 +51,6 @@ class VectorsTest {
         fun expected(name: String) = views.get(name).jsonArray.map { s -> s.text("key") to s.get("tasks").jsonArray.map { it.string() } }
         fun ids(groups: Map<Group, List<Task>>) = groups.map { (group, tasks) -> group.key to tasks.map { it.id } }
         assertEquals(expected("open"), ids(tasks.openGroups(today)))
-        assertEquals(expected("focus"), ids(tasks.focusGroups(today)))
     }
 
     @Test fun searches() {
@@ -60,6 +59,7 @@ class VectorsTest {
         searches.get("queries").jsonArray.forEach {
             val query = it.text("query")
             val found = tasks.search(query, LocalDate.parse(searches.text("today")))
+            assertEquals(query, it.get("places").jsonArray.map { id -> id.string() }, found.places.map { task -> task.id })
             assertEquals(query, it.get("open").jsonArray.map { id -> id.string() }, found.open.map { task -> task.id })
             assertEquals(query, it.get("done").jsonArray.map { id -> id.string() }, found.done.map { task -> task.id })
             assertEquals(query, it.get("excerpts").jsonArray.map { text -> text.string() }, tasks.map { task -> task.searchExcerpt(query) })
@@ -70,15 +70,70 @@ class VectorsTest {
         val list = listOf(readTask(it.get("task"))!!)
         it.get("start").jsonArray.forEach { to -> assertEquals("$to", readTask(to.get("task")), list.setStart("t1", to.get("to").string()).single()) }
         it.get("due").jsonArray.forEach { to -> assertEquals("$to", readTask(to.get("task")), list.setDue("t1", to.get("to").string()?.let(LocalDate::parse)).single()) }
+        it.get("plan").jsonArray.forEach { to -> assertEquals("$to", readTask(to.get("task")), list.plan("t1", to.get("to").string(), LocalDate.parse("2027-01-15")).single()) }
         assertEquals("$it", readTask(it.get("star")), list.toggleStar("t1").single())
         assertEquals("$it", readTask(it.get("add"))!!.copy(id = ""), emptyList<Task>().add(list.single(), list.single().createdAt, 0).single().copy(id = ""))
     }
 
     @Test fun repeats() = list("repeats").forEach {
         val doneAt = LocalDate.parse(it.text("done")).atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-        val next = nextTask(Task("t1", "Task", "Note", emptyMap(), it.get("start").string(), it.get("due").string(), it.text("repeat"), true, 1, doneAt), "t1-r2")
+        val next = nextTask(Task("t1", "Task", "Note", emptyMap(), it.get("start").string(), it.get("due").string(), it.text("repeat"), true, 1, doneAt, null, "p1", "abc", "x"), "t1-r2")
         val expected = it.get("next").takeUnless { next -> next is JsonNull }
-        assertEquals("$it", expected?.let { to -> Task("t1-r2", "Task", "Note", emptyMap(), to.get("start").string(), to.get("due").string(), to.text("repeat"), false, doneAt) }, next)
+        assertEquals("$it", expected?.let { to -> Task("t1-r2", "Task", "Note", emptyMap(), to.get("start").string(), to.get("due").string(), to.text("repeat"), false, doneAt, null, null, to.text("parent"), to.text("order")) }, next)
+    }
+
+    @Test fun lists() {
+        val lists = vectors.getValue("lists")
+        val today = LocalDate.parse(lists.text("today"))
+        var tasks = emptyList<Task>()
+        lists.get("steps").jsonArray.forEachIndexed { i, step ->
+            val at = "step $i: ${JsonObject(step.jsonObject.filterKeys { it in setOf("op", "id", "before", "after", "parent", "index") })}"
+            val before = tasks
+            fun id() = step.text("id")
+            fun now() = step.get("now").long()!!
+            tasks = when (step.text("op")) {
+                "start" -> tasks(step.get("changed"))
+                "move" -> tasks.move(id(), step.get("before").string(), step.get("after").string(), now()).let {
+                    if ("parent" in step.jsonObject) tasks.move(id(), step.get("before").string(), step.get("after").string(), now(), To(step.get("parent").string())) else it
+                }
+                "parent" -> tasks.setParent(id(), step.get("parent").string(), now())
+                "focus" -> tasks.moveInFocus(id(), step.get("index").long()!!.toInt(), today)
+                "finish" -> tasks.finishProject(id(), now())
+                "remove" -> tasks.remove(id())
+                else -> tasks.clearDone()
+            }
+            if (i > 0) {
+                val changed = tasks(step.get("changed")).associateBy { it.id }
+                val gone = step.get("gone").jsonArray.map { it.string() }
+                assertEquals(at, before.filter { it.id !in gone }.map { changed[it.id] ?: it }, tasks)
+                assertEquals(at, step.get("undone").long()!!.toInt(), tasks.undo(before, tasks).size)
+            }
+            val places = Places(tasks)
+            assertEquals(at, step.get("places").toString(), places.sidebar.joinToString(",", "[", "]") { """["${it.task.id}",${it.inArea}]""" })
+            assertEquals(at, step.get("counts").jsonObject.mapValues { it.value.long()!!.toInt() }.filterValues { it > 0 }, places.counts(today))
+            assertEquals(at, step.get("progress").jsonArray.map { it.get("done").long()!!.toInt() to it.get("total").long()!!.toInt() }, places.sidebar.map { places.progress(it.task.id).let { p -> p.done to p.total } })
+            step.get("sections").jsonArray.forEach { of ->
+                val view = of.text("view")
+                fun shown(key: String, day: String?, place: String?, tasks: List<String?>) = "$key $day $place $tasks"
+                assertEquals("$at, $view",
+                    of.get("sections").jsonArray.map { shown(it.text("key"), it.get("day").string(), it.get("place").string(), it.get("tasks").jsonArray.map { id -> id.string() }) },
+                    places.sections(view, today).map { shown(it.key, it.day?.takeIf { view == View.UPCOMING.key }?.toString(), it.place, it.tasks.map { task -> task.id }) })
+            }
+        }
+        lists.get("keys").jsonArray.forEach { assertEquals("$it", it.jsonArray[2].string(), between(it.jsonArray[0].string()!!, it.jsonArray[1].string())) }
+        lists.get("ends").jsonArray.forEach {
+            val end = it.jsonArray[1].takeIf { end -> end !is JsonNull }?.let { end -> DayAtEnd(end.text("text"), end.text("day")) }
+            assertEquals("$it", end, dayAtEnd(it.jsonArray[0].string()!!, today))
+        }
+    }
+
+    @Test fun `undo takes back only what was changed`() {
+        val before = listOf(Task("t1", "Task", repeat = "1w", due = "2027-01-15", createdAt = 1), Task("t2", "Other", createdAt = 1))
+        val after = before.setDone("t1", true, 5).setStart("t2", SOMEDAY)
+        assertEquals(before, after.undo(before, after))
+        val since = after.edit("t2", "Changed").edit("t1-r2", "Changed")
+        assertEquals(listOf("Changed", "Task", "Changed"), since.undo(before, after).map { it.text })
+        assertNull(since.undo(before, after).last().start)
     }
 
     @Test fun aRecordTooLongForTheHubWaits() {
@@ -198,7 +253,7 @@ class VectorsTest {
     @Test fun `a file it can't read completely is refused`() {
         val good = JsonObject(mapOf("version" to JsonPrimitive(2), "tasks" to JsonArray(listOf(taskJson(Task("t1", "Task", createdAt = 1))))))
         assertEquals("Task", readTasks(good.toString()).tasks.single().text)
-        for (bad in listOf("{", "[]", """{"version":5,"tasks":[]}""", """{"version":2}""", """{"version":3,"tasks":[]}""", good.toString().replace("\"Task\"", "\" Task\""))) {
+        for (bad in listOf("{", "[]", """{"version":6,"tasks":[]}""", """{"version":2}""", """{"version":3,"tasks":[]}""", good.toString().replace("\"Task\"", "\" Task\""))) {
             assertTrue(bad, runCatching { readTasks(bad) }.exceptionOrNull() is UnreadableFile)
         }
         assertTrue(readTasks("").tasks.isEmpty())

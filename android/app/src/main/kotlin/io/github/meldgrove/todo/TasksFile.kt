@@ -11,13 +11,13 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 
-// The tasks file, the same format as on Omarchy (tasks.js): version 4, with
+// The tasks file, the same format as on Omarchy (tasks.js): version 5, with
 // the state of sync once it has been turned on.
 
 class UnreadableFile(message: String) : Exception(message)
 
 fun writeTasks(list: TaskList): String = buildJsonObject {
-    put("version", JsonPrimitive(4))
+    put("version", JsonPrimitive(5))
     put("tasks", JsonArray(list.tasks.map(::taskJson)))
     list.sync?.let { put("sync", syncJson(it)) }
 }.toString()
@@ -32,14 +32,14 @@ fun readTasks(text: String): TaskList {
     }
     val file = json as? JsonObject ?: throw UnreadableFile("unexpected content")
     val version = file["version"].long() ?: 0
-    if (version !in 1L..4L) throw UnreadableFile("unsupported format version")
+    if (version !in 1L..5L) throw UnreadableFile("unsupported format version")
     val tasks = (file["tasks"] as? JsonArray ?: throw UnreadableFile("tasks is not a list")).mapIndexed { i, task ->
         readTask(task) ?: throw UnreadableFile("task ${i + 1} is not valid")
     }
     if (tasks.distinctBy { it.id }.size != tasks.size) throw UnreadableFile("a task is there twice")
     // Saving would drop what a newer version added.
-    if (version == 4L && !file["tasks"]!!.jsonArray.all { taskFields.containsAll(it.jsonObject.keys) }) throw UnreadableFile("made by a newer version of To Do")
-    if (version < 3 || (version == 4L && (file["sync"] ?: JsonNull) == JsonNull)) return TaskList(tasks, null)
+    if (version >= 4 && !file["tasks"]!!.jsonArray.all { taskFields.containsAll(it.jsonObject.keys) }) throw UnreadableFile("made by a newer version of To Do")
+    if (version < 3 || (version >= 4 && (file["sync"] ?: JsonNull) == JsonNull)) return TaskList(tasks, null)
     return readSync(file["sync"], tasks) ?: throw UnreadableFile("sync state is not valid")
 }
 
@@ -56,9 +56,13 @@ internal fun taskJson(task: Task) = buildJsonObject {
     put("starred", JsonPrimitive(task.starred))
     put("createdAt", JsonPrimitive(task.createdAt))
     put("doneAt", JsonPrimitive(task.doneAt))
+    put("kind", JsonPrimitive(task.kind?.key))
+    put("parent", JsonPrimitive(task.parent))
+    put("order", JsonPrimitive(task.order))
+    put("focusOrder", JsonPrimitive(task.focusOrder))
 }
 
-private val defaults = mapOf("description" to JsonPrimitive(""), "start" to JsonNull, "due" to JsonNull, "repeat" to JsonNull, "starred" to JsonPrimitive(false), "doneAt" to JsonNull)
+private val defaults = mapOf("description" to JsonPrimitive(""), "starred" to JsonPrimitive(false))
 
 internal fun readTask(json: JsonElement): Task? {
     if (json !is JsonObject) return null
@@ -81,6 +85,7 @@ internal fun syncJson(sync: SyncState) = buildJsonObject {
     put("deleted", objectOf(sync.deleted, ::JsonPrimitive))
     put("seen", objectOf(sync.seen, ::JsonPrimitive))
     put("pending", JsonObject(sync.pending.associateWith { JsonPrimitive(true) }))
+    put("records", JsonPrimitive(RECORDS))
 }
 
 internal fun readSync(json: JsonElement?, tasks: List<Task>): TaskList? {
@@ -90,7 +95,8 @@ internal fun readSync(json: JsonElement?, tasks: List<Task>): TaskList? {
         device = (json as JsonObject)["device"].string() ?: return null,
         clock = json["clock"].string() ?: return null,
         epoch = json["epoch"].string() ?: return null,
-        cursor = json["cursor"].long() ?: return null,
+        // When the version before could not read all records, every change is read again.
+        cursor = (json["cursor"].long() ?: return null).takeIf { json["records"].long() == RECORDS } ?: 0,
         stamps = stamps.mapValues { (_, of) -> (of as? JsonObject ?: return null).mapValues { it.value.string() ?: return null } },
         extra = (map("extra") ?: return null).mapValues { (_, of) -> (of as? JsonObject ?: return null).mapValues { it.value as? JsonArray ?: return null } },
         deleted = (map("deleted") ?: return null).mapValues { it.value.string() ?: return null },

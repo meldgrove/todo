@@ -19,7 +19,7 @@ const NOW = new Date(2026, 10, 14, 9, 30).getTime() // Sat 14 Nov 2026, 09:30
 const TODAY = "2026-11-14"
 
 function task(over) {
-  return { id: "a", text: "Task", description: "", checklist: {}, start: null, due: null, repeat: null, starred: false, createdAt: 1, doneAt: null, ...over }
+  return { id: "a", text: "Task", description: "", checklist: {}, start: null, due: null, repeat: null, starred: false, createdAt: 1, doneAt: null, kind: null, parent: null, order: null, focusOrder: null, ...over }
 }
 
 test("date keys are local calendar days and reject impossible dates", () => {
@@ -100,7 +100,7 @@ test("parseStore accepts an empty file and refuses what it cannot read", () => {
   assert.equal(T.parseStore("[]").ok, false)
   assert.equal(T.parseStore('{"version":3,"tasks":[]}').ok, false)
   assert.equal(T.parseStore('{"version":1,"tasks":{}}').ok, false)
-  assert.equal(T.parseStore('{"version":5,"tasks":[]}').error, "unsupported format version 5")
+  assert.equal(T.parseStore('{"version":6,"tasks":[]}').error, "unsupported format version 6")
   // Errors are sent in error reports, so file content stays out of them.
   assert.equal(T.parseStore('{"version":{"text":"Private task"},"tasks":[]}').error, "unsupported format version")
 })
@@ -108,12 +108,13 @@ test("parseStore accepts an empty file and refuses what it cannot read", () => {
 test("parseStore refuses a file with any task it cannot read back exactly", () => {
   const good = {
     id: "a", text: "Call the bank", description: "Ask about the fee.\n\nAccount ending 4711",
-    checklist: { i1: "x1024 Find the card", i2: "-2048 Dial" }, start: "2026-11-10", due: "2026-11-20", repeat: "1m@31", starred: true, createdAt: 5, doneAt: null
+    checklist: { i1: "x1024 Find the card", i2: "-2048 Dial" }, start: "2026-11-10", due: "2026-11-20", repeat: "1m@31", starred: true, createdAt: 5, doneAt: null,
+    kind: null, parent: "p1", order: "abc", focusOrder: null
   }
   const file = (...tasks) => JSON.stringify({ version: 4, tasks })
   assert.deepEqual(plain(T.parseStore(file(good))).tasks, [good])
   assert.deepEqual(plain(T.parseStore(file({ id: "b", text: "Short", createdAt: 7 }))).tasks, [
-    { id: "b", text: "Short", description: "", checklist: {}, start: null, due: null, repeat: null, starred: false, createdAt: 7, doneAt: null }
+    { id: "b", text: "Short", description: "", checklist: {}, start: null, due: null, repeat: null, starred: false, createdAt: 7, doneAt: null, kind: null, parent: null, order: null, focusOrder: null }
   ])
   const bad = [
     "not an object",
@@ -127,7 +128,10 @@ test("parseStore refuses a file with any task it cannot read back exactly", () =
     { ...good, start: "2026-02-30" },
     { ...good, starred: "yes" },
     { ...good, createdAt: -1 },
-    { ...good, doneAt: "x" }
+    { ...good, doneAt: "x" },
+    { ...good, kind: "folder" },
+    { ...good, parent: "a b" },
+    { ...good, order: "ab0" }
   ]
   for (const task of bad) {
     const result = plain(T.parseStore(file(good, task)))
@@ -145,12 +149,12 @@ test("serialize round-trips through parseStore", () => {
   assert.deepEqual(parsed.tasks, tasks)
 })
 
-test("a version 1 file reads with empty descriptions and saves as version 4", () => {
+test("a version 1 file reads with empty descriptions and saves as version 5", () => {
   const v1 = JSON.stringify({ version: 1, tasks: [{ id: "a", text: "Old task", due: null, starred: false, createdAt: 3, doneAt: null }] })
   const parsed = plain(T.parseStore(v1))
   assert.equal(parsed.ok, true)
   assert.equal(parsed.tasks[0].description, "")
-  assert.equal(JSON.parse(T.serialize(parsed.tasks)).version, 4)
+  assert.equal(JSON.parse(T.serialize(parsed.tasks)).version, 5)
 })
 
 test("descriptions keep their lines and lose only line-ending and edge whitespace", () => {
@@ -219,7 +223,6 @@ test("operations return new lists and leave the input alone", () => {
   assert.equal(plain(T.setDue(tasks, "a", "2026-12-01"))[0].due, "2026-12-01")
   assert.equal(plain(T.setDue(tasks, "a", ""))[0].due, null)
   assert.deepEqual(plain(T.removeTask(tasks, "a")).map((t) => t.id), ["b"])
-  assert.deepEqual(plain(T.clearDone(tasks)).map((t) => t.id), ["a"])
 
   assert.deepEqual(plain(tasks), snapshot)
 })

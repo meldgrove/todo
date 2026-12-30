@@ -3,19 +3,29 @@
 // Task logic without QML dependencies: storage format, operations, sorting,
 // and date helpers. The node tests in test/ load this file directly.
 //
-// Stored file (version 4):
-//   { "version": 4, "tasks": [ { "id", "text", "description", "start", "due", "starred", "createdAt", "doneAt" } ],
+// Stored file (version 5):
+//   { "version": 5, "tasks": [ { "id", "text", "description", "start", "due", "starred", "createdAt", "doneAt", ... } ],
 //     "sync": the state of sync (sync.js), once it has been turned on }
 // text is one line. description is Markdown over any number of lines, ""
 // when there is none. start and due are local calendar days "YYYY-MM-DD" or
 // null; createdAt and doneAt are epoch milliseconds, doneAt null while the
-// task is open. Versions 1 to 3 are the same with fewer fields; they are read
-// and saved as version 4, which older versions refuse instead of dropping
-// what they do not know. For the same reason, a version 4 file with a field
-// this version does not know is refused.
+// task is open. Versions 1 to 4 are the same with fewer fields; they are read
+// and saved as version 5, which older versions refuse instead of dropping
+// what they do not know. For the same reason, a file with a field this
+// version does not know is refused.
+//
+// Areas, projects, and headings are in the same list, told apart by kind:
+// "area", "project", or "heading"; null for a task. parent is the id of the
+// one it is in, or null. order and focusOrder are its place in a list and in
+// Focus, null until somebody moves it. places.js has the rules for these.
 
-var FORMAT_VERSION = 4
-var TASK_FIELDS = ["id", "text", "description", "checklist", "start", "due", "repeat", "starred", "createdAt", "doneAt"]
+var FORMAT_VERSION = 5
+var TASK_FIELDS = ["id", "text", "description", "checklist", "start", "due", "repeat", "starred", "createdAt", "doneAt", "kind", "parent", "order", "focusOrder"]
+var KINDS = ["area", "project", "heading"]
+// Letters and digits that compare as text. Never ends in 0: nothing would fit
+// before it.
+var ORDER = /^[0-9a-z]{0,199}[1-9a-z]$/
+var ID = /^[A-Za-z0-9_-]{1,64}$/
 // A start date without a day: not now, but not forgotten.
 var SOMEDAY = "someday"
 var MAX_TEXT_LENGTH = 1000
@@ -31,6 +41,7 @@ var MAX_TASKS = 10000
 var MAX_STORED_TASKS = 50000
 
 var WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+var WEEKDAYS_LONG = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
 var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 var MONTHS_LONG = ["January", "February", "March", "April", "May", "June", "July",
   "August", "September", "October", "November", "December"]
@@ -335,7 +346,11 @@ function nextTask(task, id) {
     repeat: m[3] === "+" ? task.repeat : m[1] + m[2] + (short ? "@" + day : ""),
     starred: false,
     createdAt: task.doneAt,
-    doneAt: null
+    doneAt: null,
+    kind: null,
+    parent: task.parent,
+    order: task.order,
+    focusOrder: null
   }
 }
 
@@ -502,7 +517,7 @@ function normalizeTask(raw) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null
   var text = cleanText(raw.text)
   if (!text) return null
-  var id = typeof raw.id === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(raw.id) ? raw.id : null
+  var id = isId(raw.id) ? raw.id : null
   if (!id) return null
   return {
     id: id,
@@ -514,8 +529,20 @@ function normalizeTask(raw) {
     repeat: isRepeat(raw.repeat) ? raw.repeat : null,
     starred: raw.starred === true,
     createdAt: finiteOrNull(raw.createdAt) || 0,
-    doneAt: finiteOrNull(raw.doneAt)
+    doneAt: finiteOrNull(raw.doneAt),
+    kind: KINDS.indexOf(raw.kind) >= 0 ? raw.kind : null,
+    parent: isId(raw.parent) ? raw.parent : null,
+    order: isOrder(raw.order) ? raw.order : null,
+    focusOrder: isOrder(raw.focusOrder) ? raw.focusOrder : null
   }
+}
+
+function isId(value) {
+  return typeof value === "string" && ID.test(value)
+}
+
+function isOrder(value) {
+  return typeof value === "string" && ORDER.test(value)
 }
 
 function cleanChecklist(raw) {
@@ -540,7 +567,7 @@ function parseStore(text) {
   if (!data || typeof data !== "object" || Array.isArray(data)) {
     return { ok: false, tasks: [], error: "unexpected content" }
   }
-  if ([1, 2, 3, 4].indexOf(data.version) < 0) {
+  if ([1, 2, 3, 4, 5].indexOf(data.version) < 0) {
     // Errors are reported, so they never quote the file beyond a number.
     var version = typeof data.version === "number" ? " " + data.version : ""
     return { ok: false, tasks: [], error: "unsupported format version" + version }
@@ -555,7 +582,7 @@ function parseStore(text) {
   for (var i = 0; i < data.tasks.length; i++) {
     var raw = data.tasks[i]
     var task = normalizeTask(raw)
-    if (task && data.version === 4 && !Object.keys(raw).every(function(f) { return TASK_FIELDS.indexOf(f) >= 0 })) {
+    if (task && data.version >= 4 && !Object.keys(raw).every(function(f) { return TASK_FIELDS.indexOf(f) >= 0 })) {
       return { ok: false, tasks: [], error: "made by a newer version of To Do" }
     }
     if (!task || seen[task.id] || !readsBack(raw, task)) {
@@ -568,7 +595,7 @@ function parseStore(text) {
 }
 
 // Whether a stored task is exactly what normalizeTask made of it.
-// description, checklist, start, due, repeat, starred, and doneAt may be left out.
+// All but the id, text, and createdAt may be left out.
 function readsBack(raw, task) {
   return raw.text === task.text
     && (raw.description === undefined ? "" : raw.description) === task.description
@@ -579,7 +606,7 @@ function readsBack(raw, task) {
     && (raw.repeat === undefined ? null : raw.repeat) === task.repeat
     && (raw.starred === undefined ? false : raw.starred) === task.starred
     && raw.createdAt === task.createdAt
-    && (raw.doneAt === undefined ? null : raw.doneAt) === task.doneAt
+    && ["doneAt", "kind", "parent", "order", "focusOrder"].every(function(f) { return (raw[f] === undefined ? null : raw[f]) === task[f] })
 }
 
 // sync: the state of sync, or null while it has never been turned on.
@@ -595,7 +622,8 @@ function newId(now, random) {
   return "t" + Math.floor(now).toString(36) + Math.floor(random * 1679616).toString(36)
 }
 
-// draft: the new task's text and, if set, description, start, due, repeat, starred.
+// draft: the new task's text and, if set, description, start, due, repeat,
+// starred, kind, and parent.
 function addTask(tasks, draft, now, random) {
   var due = isDateKey(draft.due) ? draft.due : null
   var starred = draft.starred === true
@@ -613,7 +641,11 @@ function addTask(tasks, draft, now, random) {
     repeat: isRepeat(draft.repeat) ? draft.repeat : null,
     starred: starred,
     createdAt: Math.floor(now),
-    doneAt: null
+    doneAt: null,
+    kind: KINDS.indexOf(draft.kind) >= 0 ? draft.kind : null,
+    parent: isId(draft.parent) ? draft.parent : null,
+    order: null,
+    focusOrder: null
   }].concat(tasks)
 }
 
@@ -668,18 +700,19 @@ function editTask(tasks, id, text, description) {
   return Object.keys(change).length > 0 ? update(tasks, id, change) : tasks
 }
 
+// A new day takes a task's place in Focus away: it may come back much later.
 function setDue(tasks, id, due) {
   var task = findTask(tasks, id)
   if (!task || task.doneAt !== null) return tasks
-  return update(tasks, id, isDateKey(due) ? { due: due, start: notSomeday(task.start), repeat: withoutDay(task.repeat) }
-    : { due: null, repeat: withoutDay(task.repeat) })
+  return update(tasks, id, isDateKey(due) ? { due: due, start: notSomeday(task.start), repeat: withoutDay(task.repeat), focusOrder: null }
+    : { due: null, repeat: withoutDay(task.repeat), focusOrder: null })
 }
 
 function setStart(tasks, id, start) {
   var task = findTask(tasks, id)
   if (!task || task.doneAt !== null) return tasks
-  if (start === SOMEDAY) return update(tasks, id, { start: SOMEDAY, due: null, repeat: withoutDay(task.repeat), starred: false })
-  return update(tasks, id, { start: isDateKey(start) ? start : null, repeat: task.due === null ? withoutDay(task.repeat) : task.repeat })
+  if (start === SOMEDAY) return update(tasks, id, { start: SOMEDAY, due: null, repeat: withoutDay(task.repeat), starred: false, focusOrder: null })
+  return update(tasks, id, { start: isDateKey(start) ? start : null, repeat: task.due === null ? withoutDay(task.repeat) : task.repeat, focusOrder: null })
 }
 
 function setRepeat(tasks, id, repeat) {
@@ -693,10 +726,6 @@ function notSomeday(start) {
 
 function removeTask(tasks, id) {
   return tasks.filter(function(t) { return t.id !== id })
-}
-
-function clearDone(tasks) {
-  return tasks.filter(function(t) { return t.doneAt === null })
 }
 
 // ---- views ------------------------------------------------------------------
@@ -738,7 +767,7 @@ function openSections(tasks, today) {
   var starred = []
   var groups = { overdue: [], today: [], tomorrow: [], upcoming: [], none: [], someday: [] }
   tasks.forEach(function(t) {
-    if (t.doneAt !== null) return
+    if (t.doneAt !== null || t.kind !== null) return
     if (t.starred) { starred.push(t); return }
     if (startOf(t) === SOMEDAY) { groups.someday.push(t); return }
     var day = plannedDay(t)
@@ -774,7 +803,7 @@ function focusSections(tasks, today) {
 
 // Whether a task is in the Focus list.
 function inFocus(task, today) {
-  if (!task || task.doneAt !== null) return false
+  if (!task || task.doneAt !== null || task.kind !== null) return false
   var day = plannedDay(task)
   return task.starred || (day !== null && day <= today)
 }
@@ -783,9 +812,9 @@ function countFocus(tasks, today) {
   return tasks.filter(function(t) { return inFocus(t, today) }).length
 }
 
-// Done tasks grouped by the day they were completed, newest first.
+// Done tasks and projects grouped by the day they were completed, newest first.
 function doneSections(tasks, today) {
-  var done = tasks.filter(function(t) { return t.doneAt !== null })
+  var done = tasks.filter(function(t) { return t.doneAt !== null && (t.kind === null || t.kind === "project") })
   done.sort(function(a, b) { return b.doneAt - a.doneAt })
   var sections = []
   var current = null
@@ -818,7 +847,8 @@ function searchLines(task) {
 // Tasks with every word of the query, also as a part of a word, in the
 // title, the description, or the checklist. Open ones in the order of To do,
 // then done ones, the latest first; in both, those with all words in the
-// title come first.
+// title come first. Before them, the areas and projects with all the words in
+// their name.
 function searchSections(tasks, today, query) {
   var words = searchWords(query)
   if (words.length === 0) return []
@@ -835,7 +865,8 @@ function searchSections(tasks, today, query) {
     })
     return { key: key, title: title, tasks: first.concat(others) }
   }
-  return [pick("open", "To do", openSections(tasks, today)), pick("done", "Done", doneSections(tasks, today))]
+  var places = tasks.filter(function(t) { return (t.kind === "area" || t.kind === "project") && t.doneAt === null && found(fold(t.text)) })
+  return [{ key: "places", title: "Areas and projects", tasks: places }, pick("open", "To do", openSections(tasks, today)), pick("done", "Done", doneSections(tasks, today))]
     .filter(function(s) { return s.tasks.length > 0 })
 }
 
@@ -867,11 +898,11 @@ function rows(sections) {
 }
 
 function countOpen(tasks) {
-  return tasks.filter(function(t) { return t.doneAt === null }).length
+  return tasks.filter(function(t) { return t.doneAt === null && t.kind === null }).length
 }
 
 function countDone(tasks) {
-  return tasks.length - countOpen(tasks)
+  return tasks.filter(function(t) { return t.doneAt !== null }).length
 }
 
 function timeOfDay(ms) {

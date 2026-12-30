@@ -1,11 +1,11 @@
 // Writes test/sync-vectors.json: what tasks.js, sync.js, and sync/crypto.mjs
-// do, for other implementations of the same rules (android/) to be tested
+// do, with places.js, for other implementations of the same rules (android/) to be tested
 // against. Run it after changing one of them: node dev/sync-vectors.mjs
 // test/vectors.test.mjs fails while the file is out of date.
 import { readFileSync, writeFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import { Box } from "../sync/crypto.mjs"
-import { Markdown, Sync, Tasks } from "../sync/engine.mjs"
+import { Markdown, Places, Sync, Tasks } from "../sync/engine.mjs"
 
 const FILE = new URL("../test/sync-vectors.json", import.meta.url)
 const START = 1_800_000_000_000
@@ -55,7 +55,7 @@ function story(seed) {
   const devices = ["aaaaaaaa", "bbbbbbbb", "cccccccc"].map((name, d) => {
     let tasks = []
     for (let i = 0; i < pick(4); i++) {
-      tasks = tasks.concat([{ id: `t${pick(6)}`, text: `Before ${pick(3)}`, description: "", checklist: {}, start: pick(4) === 0 ? "2027-01-20" : null, due: null, repeat: pick(2) === 0 ? "1w" : null, starred: pick(2) === 1, createdAt: START - pick(5) * 1000, doneAt: pick(4) === 0 ? START - pick(3) * 1000 : null }])
+      tasks = tasks.concat([{ id: `t${pick(6)}`, text: `Before ${pick(3)}`, description: "", checklist: {}, start: pick(4) === 0 ? "2027-01-20" : null, due: null, repeat: pick(2) === 0 ? "1w" : null, starred: pick(2) === 1, createdAt: START - pick(5) * 1000, doneAt: pick(4) === 0 ? START - pick(3) * 1000 : null, kind: null, parent: null, order: null, focusOrder: null }])
         .filter((t, n, all) => all.findIndex((o) => o.id === t.id) === n)
     }
     const sync = Sync.start(tasks, name)
@@ -75,7 +75,7 @@ function story(seed) {
     if (pick(2) === 0) {
       const id = tasks.length > 0 ? tasks[pick(tasks.length)].id : ""
       const next = [
-        () => [{ id: `n${i}`, text: `New ${i}`, description: "", checklist: {}, start: pick(4) === 0 ? "2027-01-20" : null, due: null, repeat: null, starred: false, createdAt: now + drift, doneAt: null }].concat(tasks),
+        () => [{ id: `n${i}`, text: `New ${i}`, description: "", checklist: {}, start: pick(4) === 0 ? "2027-01-20" : null, due: null, repeat: null, starred: false, createdAt: now + drift, doneAt: null, kind: null, parent: null, order: null, focusOrder: null }].concat(tasks),
         () => Tasks.editTask(tasks, id, `Title ${pick(4)}`, `Note ${pick(4)}`),
         () => Tasks.setDue(tasks, id, `2027-01-0${1 + pick(9)}`),
         () => Tasks.setStart(tasks, id, pick(4) === 0 ? "someday" : `2027-01-0${1 + pick(9)}`),
@@ -84,8 +84,11 @@ function story(seed) {
         () => oneItem(tasks, id, pick),
         () => Tasks.setRepeat(tasks, id, ["1w", "2d+", null][pick(3)]),
         () => Tasks.setDone(tasks, id, pick(3) > 0, now + drift, sync.deleted),
-        () => Tasks.removeTask(tasks, id)
-      ][pick(10)]()
+        () => Tasks.removeTask(tasks, id),
+        () => Tasks.addTask(tasks, { text: `Place ${i}`, kind: ["area", "project", "heading"][pick(3)], parent: id || null }, now + drift, pick(1000) / 1000),
+        () => Places.setParent(tasks, id, tasks.length > 0 ? tasks[pick(tasks.length)].id : null, now + drift),
+        () => Places.moveInFocus(tasks, id, pick(3), "2027-01-20")
+      ][pick(13)]()
       record("change", d, { now: now + drift, tasks: next }, { tasks: next, sync: Sync.changed(tasks, next, sync, now + drift) })
       continue
     }
@@ -154,13 +157,14 @@ function searches() {
   const some = (n) => [...Array(1 + pick(n))].map(() => words[pick(words.length)])
   const tasks = [...Array(40).keys()].map((i) => ({
     id: `t${i}`, text: some(2).join(" "), description: pick(4) === 0 ? `- ${some(12).join(" ")} **${some(3).join(" ")}** [${words[pick(8)]}](https://x.org/${pick(2) ? "zahn" : "7"})` : some(4).join(pick(2) ? "\n" : " "), checklist: pick(3) ? {} : { a: `-1024 ${some(2).join(" ")}` },
-    start: null, due: pick(3) ? null : Tasks.addDays(TODAY, pick(9) - 4), repeat: null, starred: pick(6) === 0, createdAt: START + i, doneAt: pick(3) ? null : START + pick(9) * 1000
+    start: null, due: pick(3) ? null : Tasks.addDays(TODAY, pick(9) - 4), repeat: null, starred: pick(6) === 0, createdAt: START + i, doneAt: pick(3) ? null : START + pick(9) * 1000,
+    kind: pick(6) ? null : ["area", "project", "heading"][pick(3)], parent: null, order: null, focusOrder: null
   }))
   const queries = ["", " ", "zahn", "strasse", "creme pap", "istanbul", "σοφος", "i\u0307", "7\ta", "ss a", "🎉", "x", ...[...Array(20)].map(() => some(3).join("\u00a0"))]
   return { today: TODAY, tasks, queries: queries.map((query) => {
     const found = Tasks.searchSections(tasks, TODAY, query)
     const ids = (key) => (found.find((s) => s.key === key)?.tasks ?? []).map((t) => t.id)
-    return { query, open: ids("open"), done: ids("done"), excerpts: tasks.map((t) => Tasks.searchExcerpt(t, query, Markdown.plain)) }
+    return { query, places: ids("places"), open: ids("open"), done: ids("done"), excerpts: tasks.map((t) => Tasks.searchExcerpt(t, query, Markdown.plain)) }
   }) }
 }
 
@@ -178,13 +182,13 @@ const good = { v: 1, id: "t1", createdAt: START, fields: Object.fromEntries(
 const field = (name, value) => ({ ...good, fields: { ...good.fields, [name]: value } })
 const stamp = `${START}-0000-aaaaaaaa`
 const records = [
-  good, { ...good, v: 2 }, { ...good, id: "" }, { ...good, id: "a b" }, { ...good, id: "x".repeat(65) }, { ...good, createdAt: 0 },
+  good, { ...good, v: 2 }, { ...good, v: 3 }, { ...good, id: "" }, { ...good, id: "a b" }, { ...good, id: "x".repeat(65) }, { ...good, createdAt: 0 },
   { ...good, createdAt: -1 }, { ...good, createdAt: 1.5 }, { ...good, createdAt: "1" }, { ...good, createdAt: 8640000000000001 }, { ...good, createdAt: null },
   { ...good, fields: [] }, { ...good, fields: {} }, field("text", ["", stamp]), field("text", [" x", stamp]), field("text", ["x".repeat(1001), stamp]),
   field("text", ["x", "yesterday"]), field("text", ["x"]), field("text", null), field("description", ["a\r\nb", stamp]), field("description", ["a\nb", stamp]),
   field("due", ["2027-02-30", stamp]), field("due", ["2027-02-28", stamp]), field("start", ["2027-02-30", stamp]), field("start", ["2027-02-28", stamp]), field("start", [null, stamp]), field("start", ["someday", stamp]), field("start", ["Someday", stamp]), field("due", ["someday", stamp]), field("item-a1", ["-1 Milk", stamp]), field("item-a1", ["x1024 Milk", stamp]), field("item-a1", [null, stamp]), field("item-a1", ["-0 Milk", stamp]), field("item-a1", ["-1  Milk", stamp]), field("item-a1", ["-1 ", stamp]), field("item-a1", ["-1 a\u2028b", stamp]), field("item-a1", ["-1 " + "x".repeat(201), stamp]), field("item-a1", ["-1234567890123456 x", stamp]), field("item-a1", [7, stamp]), field("item-A", [7, stamp]), field("item-a1", ["-1 Milk", "no"]),
   field("repeat", ["2w", stamp]), field("repeat", ["3m+", stamp]), field("repeat", ["1m@31", stamp]), field("repeat", ["1w@31", stamp]), field("repeat", ["1m@28", stamp]), field("repeat", ["0d", stamp]), field("repeat", ["1000d", stamp]), field("repeat", [7, stamp]), field("starred", ["yes", stamp]), field("starred", [null, stamp]), field("doneAt", [0, stamp]),
-  field("doneAt", [START, stamp]), field("doneAt", [1.5, stamp]), field("color", ["red", stamp]), field("color", ["red", "no"]),
+  field("doneAt", [START, stamp]), field("doneAt", [1.5, stamp]), field("kind", ["area", stamp]), field("kind", ["folder", stamp]), field("parent", ["t2", stamp]), field("parent", ["", stamp]), field("order", ["0m1i", stamp]), field("order", ["0m10", stamp]), field("order", ["A", stamp]), field("focusOrder", ["i".repeat(201), stamp]), field("focusOrder", [null, stamp]), field("color", ["red", stamp]), field("color", ["red", "no"]),
   { v: 1, id: "t1", deleted: stamp }, { v: 1, id: "t1", deleted: "no" }, { v: 1, id: "t1", deleted: null }, null, [], "t1"
 ]
 
@@ -194,21 +198,74 @@ function views() {
   const tasks = [...Array(60).keys()].map((i) => ({
     id: `t${i}`, text: `Task ${i}`, description: "", checklist: {}, start: pick(3) === 0 ? Tasks.addDays(TODAY, pick(12) - 5) : pick(3) === 0 ? "someday" : null,
     due: pick(4) === 0 ? null : Tasks.addDays(TODAY, pick(12) - 5), repeat: null, starred: pick(5) === 0,
-    createdAt: START + pick(10), doneAt: pick(3) === 0 ? START + i * 1000 : null
+    createdAt: START + pick(10), doneAt: pick(3) === 0 ? START + i * 1000 : null, kind: null, parent: null, order: null, focusOrder: null
   }))
   const ids = (sections) => sections.map((s) => ({ key: s.key, tasks: s.tasks.map((t) => t.id) }))
-  return { today: TODAY, tasks, open: ids(Tasks.openSections(tasks, TODAY)), focus: ids(Tasks.focusSections(tasks, TODAY)) }
+  return { today: TODAY, tasks, open: ids(Tasks.openSections(tasks, TODAY)) }
+}
+
+// Areas, projects, headings, and tasks in them, in every list, and changes to
+// them one after the other: the tasks each changed, and the lists after it.
+function lists() {
+  const pick = random(17)
+  const kinds = [...Array(4).fill("area"), ...Array(6).fill("project"), ...Array(6).fill("heading"), ...Array(54).fill(null)]
+  const make = (i, kind) => ({
+    id: `t${i}`, text: `Task ${i}`, description: "", checklist: {}, start: kind || pick(3) ? null : pick(4) ? Tasks.addDays(TODAY, pick(50) - 5) : "someday",
+    due: kind || pick(4) ? null : Tasks.addDays(TODAY, pick(60) - 5), repeat: pick(8) ? null : "1w", starred: !kind && pick(9) === 0,
+    createdAt: START + pick(30), doneAt: kind === "area" || kind === "heading" || pick(8) ? null : START + i * 1000,
+    kind, parent: pick(5) ? `t${pick(18)}` : null, order: pick(3) ? null : Places.timeKey(START + pick(30)), focusOrder: pick(4) ? null : Places.between("", "z".repeat(1 + pick(3)))
+  })
+  let tasks = kinds.map((kind, i) => make(i, kind))
+  const state = () => {
+    const places = Places.places(tasks).map((p) => [p.task.id, p.inArea])
+    return {
+      places, counts: Places.counts(tasks, TODAY), progress: places.map(([id]) => Places.progressOf(tasks, id)),
+      sections: [...Places.VIEWS, ...tasks.filter((t) => t.kind !== null && t.doneAt === null).map((t) => t.id), "gone"]
+        .map((view) => ({ view, sections: Places.sections(tasks, view, TODAY).map((s) => ({ key: s.key, day: s.day ?? null, place: s.place ?? null, tasks: s.tasks.map((t) => t.id) })) }))
+    }
+  }
+  const steps = [plain({ op: "start", changed: tasks, ...state() })]
+  for (let i = 0; i < 80; i++) {
+    const [a, b, c] = [0, 0, 0].map(() => tasks[pick(tasks.length)].id)
+    const focus = Places.sections(tasks, "focus", TODAY)[0]?.tasks ?? []
+    const now = START + 1000 * i
+    const [op, args, next] = [
+      () => ["move", { id: a, before: b, after: c, now }, Places.move(tasks, a, b, c, now)],
+      () => ["move", { id: a, before: null, after: c, now, parent: b }, Places.move(tasks, a, null, c, now, b)],
+      () => ["move", { id: a, before: b, after: null, now, parent: null }, Places.move(tasks, a, b, null, now, null)],
+      () => ["parent", { id: a, parent: b, now }, Places.setParent(tasks, a, b, now)],
+      () => ["focus", { id: focus.length ? focus[pick(focus.length)].id : a, index: pick(6) }],
+      () => ["focus", { id: focus.length ? focus[pick(focus.length)].id : a, index: pick(6) }],
+      () => ["finish", { id: a, now }, Places.finishProject(tasks, a, now)],
+      () => ["remove", { id: a }, Places.remove(tasks, a)],
+      () => ["clear", {}, Places.clearDone(tasks)]
+    ][i === 79 ? 8 : pick(8)]()
+    const before = tasks
+    tasks = plain(op === "focus" ? Places.moveInFocus(tasks, args.id, args.index, TODAY) : next)
+    const was = new Map(before.map((t) => [t.id, JSON.stringify(t)]))
+    const changed = tasks.filter((t) => was.get(t.id) !== JSON.stringify(t))
+    const gone = before.filter((t) => !tasks.some((o) => o.id === t.id)).map((t) => t.id)
+    if (changed.length + gone.length === 0) continue
+    steps.push(plain({ op, ...args, changed, gone, ...state(), undone: Places.undo(tasks, before, tasks).length }))
+  }
+  const seeds = [...Array(60)].map(() => [Places.timeKey(START + pick(5)), Places.timeKey(START + pick(5))])
+  return {
+    today: TODAY, steps, keys: [...seeds, ["", null], ["", "1"], ["", "01"], ["z", null], ["zz", null], ["a", "b"], ["a", "a1"], ["abc", "abd"], ["b", "a"]].map(([a, b]) => [a, b, Places.between(a, b)]),
+    ends: ["Buy milk friday", "Milk on 3 feb", "Steuer bis 31.5.", "Call in 3 days", "Bake someday", "friday", "2 l milk", "Was sagt er so", "Chapter 12", "", "Milk", "a  b\tmorgen", "Reise nächste Woche"]
+      .map((text) => [text, Places.dayAtEnd(text, TODAY)])
+  }
 }
 
 // What setting a date or a star does to the others.
 function changes() {
   const out = []
   for (const start of [null, "2027-01-20", "someday"]) for (const due of [null, "2027-01-25"]) for (const starred of [false, true]) {
-    const task = { id: "t1", text: "Task", description: "", checklist: {}, start, due, repeat: "1m@31", starred, createdAt: START, doneAt: null }
+    const task = { id: "t1", text: "Task", description: "", checklist: {}, start, due, repeat: "1m@31", starred, createdAt: START, doneAt: null, kind: null, parent: null, order: null, focusOrder: null }
     out.push({
       task,
       start: [null, "2027-01-05", "someday"].map((to) => ({ to, task: Tasks.setStart([task], "t1", to)[0] })),
       due: [null, "2027-01-06"].map((to) => ({ to, task: Tasks.setDue([task], "t1", to)[0] })),
+      plan: [null, "2027-01-15", "2027-01-22", "2027-01-30", "someday"].map((to) => ({ to, task: Places.plan([task], "t1", to, TODAY)[0] })),
       star: Tasks.toggleStar([task], "t1")[0],
       add: Tasks.addTask([], task, START, 0)[0]
     })
@@ -218,7 +275,7 @@ function changes() {
 
 // Changes to a checklist, one after the other, with the items after each.
 function checklists() {
-  let list = [{ id: "t1", text: "Task", description: "", checklist: {}, start: null, due: null, repeat: null, starred: false, createdAt: START, doneAt: null }]
+  let list = [{ id: "t1", text: "Task", description: "", checklist: {}, start: null, due: null, repeat: null, starred: false, createdAt: START, doneAt: null, kind: null, parent: null, order: null, focusOrder: null }]
   const step = (op, args, next) => {
     list = next
     return { op, ...args, checklist: list[0].checklist, items: Tasks.itemsOf(list[0]).map((i) => i.id), progress: Tasks.progress(list[0]) }
@@ -246,9 +303,9 @@ function repeats() {
   const dates = [[null, null], [null, "2027-01-31"], ["2027-01-28", "2027-01-31"], ["2027-01-31", null], ["2027-02-03", "2027-01-31"], ["someday", null], [null, "2024-02-29"], [null, "2027-02-28"], ["9999-12-01", null]]
   for (const repeat of ["1d", "3d", "1w", "2w", "1m", "3m", "1m@31", "1m@30", "1y", "1y@29", "10d+", "2w+", "1m+", "1y+", "999y+"]) for (const [start, due] of dates) {
     for (const done of ["2027-01-10", "2027-01-31", "2028-02-28"]) {
-      const task = { id: "t1", text: "Task", description: "Note", checklist: {}, start, due, repeat, starred: true, createdAt: START, doneAt: at(done) }
+      const task = { id: "t1", text: "Task", description: "Note", checklist: {}, start, due, repeat, starred: true, createdAt: START, doneAt: at(done), kind: null, parent: "p1", order: "abc", focusOrder: "x" }
       const next = Tasks.nextTask(task, "t1-r2")
-      out.push({ start, due, repeat, done, next: next && { start: next.start, due: next.due, repeat: next.repeat } })
+      out.push({ start, due, repeat, done, next: next && { start: next.start, due: next.due, repeat: next.repeat, parent: next.parent, order: next.order } })
     }
   }
   return out
@@ -256,7 +313,7 @@ function repeats() {
 
 // Finishing and opening again: the ids of the tasks after each step.
 function turns() {
-  const task = { id: "t1", text: "Task", description: "", checklist: {}, start: null, due: "2027-01-15", repeat: "1w", starred: false, createdAt: START - 9, doneAt: null }
+  const task = { id: "t1", text: "Task", description: "", checklist: {}, start: null, due: "2027-01-15", repeat: "1w", starred: false, createdAt: START - 9, doneAt: null, kind: null, parent: null, order: null, focusOrder: null }
   const ids = (list) => list.map((t) => [t.id, t.doneAt !== null])
   const done = Tasks.setDone([task], "t1", true, START)
   const edited = Tasks.editTask(done, "t1-r2", "Changed", "")
@@ -287,7 +344,12 @@ function files() {
     { version: 4, tasks: [old("t1", { checklist: { a1: "-1024 Milk", b2: "x2048 Bread" } })] },
     { version: 4, tasks: [old("t1", { checklist: { a1: "Milk" } })] },
     { version: 4, tasks: [old("t1", { checklist: [] })] },
-    { version: 5, tasks: [] }
+    { version: 4, tasks: [old("t1")], sync: { ...sync, stamps: { t1: stamps }, extra: { t1: { parent: kept("p1", 2), kind: kept("folder", 2), order: kept("a0", 2) } } } },
+    { version: 5, tasks: [old("t1", { kind: "project", parent: null, order: "abc", focusOrder: "1" })] },
+    { version: 5, tasks: [old("t1", { kind: "folder" })] },
+    { version: 5, tasks: [old("t1", { order: "ab0" })] },
+    { version: 5, tasks: [old("t1", { parent: "a b" })] },
+    { version: 6, tasks: [] }
   ].map((file) => {
     const read = Tasks.parseStore(JSON.stringify(file))
     return { file, read: !read.ok ? null : read.sync ? Sync.readState(read.sync, read.tasks) : { tasks: read.tasks, sync: null } }
@@ -309,6 +371,7 @@ export function vectors(blobs) {
       .map(([clock, now]) => ({ clock, now, device: "bbbbbbbb", next: Sync.nextStamp(clock, now, "bbbbbbbb") })),
     records: records.map((record) => ({ record, valid: Sync.isRecord(record) })),
     views: views(),
+    lists: lists(),
     changes: changes(),
     repeats: repeats(),
     checklists: checklists(),

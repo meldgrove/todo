@@ -1,4 +1,4 @@
-// tasks.js, sync.js, and markdown.js, the same files the Omarchy app loads, for Node.
+// tasks.js, places.js, sync.js, and markdown.js, the same files the Omarchy app loads, for Node.
 import { readFileSync } from "node:fs"
 import vm from "node:vm"
 
@@ -11,5 +11,6 @@ function load(name, imports = {}) {
 }
 
 export const Tasks = load("tasks.js")
+export const Places = load("places.js", { Tasks })
 export const Sync = load("sync.js", { Tasks })
 export const Markdown = load("markdown.js")

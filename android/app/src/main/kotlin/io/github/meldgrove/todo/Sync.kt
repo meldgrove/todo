@@ -26,7 +26,7 @@ private const val NEXT = "0000000000001-0000-00000000"
 private val firstFields = listOf("text", "description", "due", "starred", "doneAt")
 
 /** Added since, with their value until somebody changes it. */
-private val addedFields = mapOf<String, Any?>("start" to null, "repeat" to null)
+private val addedFields = listOf("start", "repeat", "kind", "parent", "order", "focusOrder").associateWith<String, Any?> { null }
 val fieldNames = firstFields + addedFields.keys
 
 /** Each checklist item is a field of its own, "item-" and its id. null: removed. */
@@ -45,6 +45,10 @@ private fun Task.field(name: String): Any? = when (name) {
     "repeat" -> repeat
     "starred" -> starred
     "doneAt" -> doneAt
+    "kind" -> kind?.key
+    "parent" -> parent
+    "order" -> order
+    "focusOrder" -> focusOrder
     else -> checklist[name.substring(ITEM.length)]
 }
 
@@ -56,8 +60,15 @@ private fun Task.with(name: String, from: Task) = when (name) {
     "repeat" -> copy(repeat = from.repeat)
     "starred" -> copy(starred = from.starred)
     "doneAt" -> copy(doneAt = from.doneAt)
+    "kind" -> copy(kind = from.kind)
+    "parent" -> copy(parent = from.parent)
+    "order" -> copy(order = from.order)
+    "focusOrder" -> copy(focusOrder = from.focusOrder)
     else -> name.substring(ITEM.length).let { id -> copy(checklist = from.checklist[id]?.let { checklist + (id to it) } ?: (checklist - id)) }
 }
+
+/** The latest version of records this can read: 2 for areas, projects, and headings, which versions before skip. */
+const val RECORDS = 2L
 
 /** The state of sync, stored next to the tasks. sync.js describes the parts. */
 data class SyncState(
@@ -235,7 +246,7 @@ private fun Any?.json(): JsonPrimitive = when (this) {
 }
 
 private fun SyncState.record(task: Task) = buildJsonObject {
-    put("v", JsonPrimitive(1))
+    put("v", JsonPrimitive(if (task.kind == null) 1 else 2))
     put("id", JsonPrimitive(task.id))
     put("createdAt", JsonPrimitive(task.createdAt))
     val stamps = stamps.getValue(task.id)
@@ -261,7 +272,7 @@ class Record(val id: String, val deleted: String?, val task: Task?, val stamps: 
 
 /** null when it can't be merged, such as a title that is not clean. */
 fun readRecord(json: JsonElement?): Record? {
-    if (json !is JsonObject || json["v"].long() != 1L) return null
+    if (json !is JsonObject || json["v"].long().let { it != 1L && it != 2L }) return null
     val id = json["id"].string()?.takeIf(taskId::matches) ?: return null
     if ("deleted" in json) return json["deleted"].string()?.takeIf(::isStamp)?.let { Record(id, it, null, emptyMap(), emptyMap()) }
     val fields = json["fields"] as? JsonObject ?: return null
@@ -282,9 +293,18 @@ internal fun readTask(id: String, created: JsonElement?, names: Set<String>, val
     val createdAt = created.long()?.takeIf { it in 0..MAX_TIME } ?: return null
     val text = value("text").string()?.takeIf { it.isNotEmpty() && cleanTitle(it) == it } ?: return null
     val description = value("description").string()?.takeIf { cleanDescription(it) == it } ?: return null
-    val start = value("start").let { if (it is JsonNull) null else it.string()?.takeIf(::isStart) ?: return null }
-    val due = value("due").let { if (it is JsonNull) null else it.string()?.takeIf(::isDay) ?: return null }
-    val repeat = value("repeat").let { if (it is JsonNull) null else it.string()?.takeIf(::isRepeat) ?: return null }
+    var valid = true
+    fun text(name: String, isValid: (String) -> Boolean) = value(name).takeIf { it !is JsonNull }?.let { json ->
+        json.string()?.takeIf(isValid).also { if (it == null) valid = false }
+    }
+    val start = text("start", ::isStart)
+    val due = text("due", ::isDay)
+    val repeat = text("repeat", ::isRepeat)
+    val kind = text("kind") { key -> Kind.entries.any { it.key == key } }
+    val parent = text("parent", taskId::matches)
+    val order = text("order", ::isOrder)
+    val focusOrder = text("focusOrder", ::isOrder)
+    if (!valid) return null
     val starred = value("starred").boolean() ?: return null
     val doneAt = value("doneAt").let { if (it is JsonNull) null else it.long()?.takeIf { ms -> ms in 1..MAX_TIME } ?: return null }
     val checklist = names.filter(::isItem).mapNotNull { name ->
@@ -292,7 +312,7 @@ internal fun readTask(id: String, created: JsonElement?, names: Set<String>, val
         val stored = value(name)
         if (stored is JsonNull) null else item to (stored.string()?.takeIf { parseItem(item, it) != null } ?: return null)
     }.toMap()
-    return Task(id, text, description, checklist, start, due, repeat, starred, createdAt, doneAt)
+    return Task(id, text, description, checklist, start, due, repeat, starred, createdAt, doneAt, Kind.entries.find { it.key == kind }, parent, order, focusOrder)
 }
 
 // ---- the hub --------------------------------------------------------------------------

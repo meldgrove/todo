@@ -1,7 +1,7 @@
 // Unit tests for sync.js. Run: node --test test/*.test.mjs
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { Sync as S, Tasks as T } from "../sync/engine.mjs"
+import { Places as P, Sync as S, Tasks as T } from "../sync/engine.mjs"
 
 const plain = (value) => JSON.parse(JSON.stringify(value))
 const NOW = 1_800_000_000_000
@@ -123,7 +123,7 @@ test("a deleted task stays deleted, also when it was edited later elsewhere", ()
 })
 
 test("turning on sync joins two lists and keeps every task", () => {
-  const task = (id, text) => ({ id, text, description: "", checklist: {}, start: null, due: null, repeat: null, starred: false, createdAt: NOW, doneAt: null })
+  const task = (id, text) => ({ id, text, description: "", checklist: {}, start: null, due: null, repeat: null, starred: false, createdAt: NOW, doneAt: null, kind: null, parent: null, order: null, focusOrder: null })
   const hub = new Hub()
   const a = new Device("aaaaaaaa", [task("t1", "On the laptop")])
   const b = new Device("bbbbbbbb", [task("t2", "On the phone")])
@@ -198,7 +198,7 @@ function older(device) {
       delete stamps[f]
     }
   }
-  return JSON.stringify({ version: 3, tasks: plain(device.tasks).map(({ start, repeat, checklist, ...task }) => task), sync })
+  return JSON.stringify({ version: 3, tasks: plain(device.tasks).map(({ start, repeat, checklist, kind, parent, order, focusOrder, ...task }) => task), sync })
 }
 
 test("a start date survives a device whose version does not know it yet", () => {
@@ -229,7 +229,7 @@ test("a start date survives a device whose version does not know it yet", () => 
 test("records a tasks file could not hold are left out", () => {
   const a = new Device("aaaaaaaa")
   const good = S.record({ ...T.addTask([], { text: "Task" }, NOW, 0.5)[0], id: "t1" }, { stamps: { t1: S.firstStamps({ createdAt: NOW, doneAt: null, start: null }) }, extra: {} })
-  const bad = [null, {}, { ...good, v: 2 }, { ...good, id: "../x" }, { ...good, deleted: "now" },
+  const bad = [null, {}, { ...good, v: 3 }, { ...good, id: "../x" }, { ...good, deleted: "now" },
     { ...good, fields: { ...good.fields, text: ["", good.fields.text[1]] } },
     { ...good, fields: { ...good.fields, text: ["two\nlines", good.fields.text[1]] } },
     { ...good, fields: { ...good.fields, due: ["2027-02-30", good.fields.due[1]] } },
@@ -249,8 +249,8 @@ test("the state reads back from the tasks file", () => {
   const file = T.parseStore(T.serialize(a.tasks, a.sync))
   assert.equal(file.ok, true)
   assert.deepEqual(plain(S.readState(file.sync, file.tasks)), plain({ tasks: a.tasks, sync: a.sync }))
-  assert.equal(JSON.parse(T.serialize(a.tasks, a.sync)).version, 4)
-  assert.equal(JSON.parse(T.serialize(a.tasks, null)).version, 4)
+  assert.equal(JSON.parse(T.serialize(a.tasks, a.sync)).version, 5)
+  assert.equal(JSON.parse(T.serialize(a.tasks, null)).version, 5)
   assert.equal(S.readState({ ...plain(a.sync), device: "no" }, a.tasks), null)
   assert.equal(S.readState({ ...plain(a.sync), stamps: { t1: {} } }, a.tasks), null)
   assert.equal(T.parseStore('{"version":3,"tasks":[]}').ok, false)
@@ -396,12 +396,44 @@ test("a repeating task finished by an older version goes on", () => {
   assert.deepEqual(plain(c.tasks.map((t) => t.id)).filter((id) => id.startsWith("t2")), ["t2"])
 })
 
+test("areas and projects sync, also past a version that does not know them", () => {
+  const hub = new Hub()
+  const [a, b] = [new Device("aaaaaaaa"), new Device("bbbbbbbb")]
+  a.edit((t) => T.addTask(t, { text: "Work", kind: "area" }, NOW, 0.1).map((x) => ({ ...x, id: "area" })), NOW)
+  a.edit(add("Task", "t1"), NOW + 1)
+  a.edit((t) => P.setParent(t, "t1", "area", NOW + 2), NOW + 2)
+  hub.sync(a)
+  // Older versions leave out records with v: 2, so they never show an area as a task.
+  assert.deepEqual([hub.records.get("area").record.v, hub.records.get("t1").record.v], [2, 1])
+
+  // One that skipped it reads every change again after its update.
+  hub.sync(b)
+  const old = plain(b.sync)
+  delete old.records
+  delete old.stamps.area
+  const file = S.readState(old, b.tasks.filter((t) => t.id !== "area"))
+  assert.deepEqual([file.sync.cursor, file.sync.records], [0, 2])
+  b.tasks = file.tasks
+  b.sync = file.sync
+  hub.sync(b)
+  assert.deepEqual(content(b), content(a))
+  assert.equal(S.readState(plain(b.sync), b.tasks).sync.cursor, hub.seq)
+
+  // A task put into an area that is deleted at the same time is not lost.
+  a.edit((t) => P.remove(t, "area"), NOW + 3000)
+  b.edit(add("Late", "t2"), NOW + 3000)
+  b.edit((t) => P.setParent(t, "t2", "area", NOW + 3001), NOW + 3001)
+  for (const d of [a, b, a]) hub.sync(d)
+  assert.deepEqual(content(b), content(a))
+  assert.deepEqual(plain(P.counts(a.tasks, "2027-01-15")).inbox, 2)
+})
+
 test("devices that edit and sync at random always end up equal", () => {
   for (let seed = 1; seed <= 400; seed++) {
     const r = random(seed)
     const pick = (list) => list[Math.floor(r() * list.length)]
     let hub = new Hub("one")
-    const shared = Array.from({ length: 3 }, (_, i) => ({ id: `s${i}`, text: `Shared ${i}`, description: "", checklist: {}, start: null, due: null, repeat: null, starred: false, createdAt: NOW + i, doneAt: null }))
+    const shared = Array.from({ length: 3 }, (_, i) => ({ id: `s${i}`, text: `Shared ${i}`, description: "", checklist: {}, start: null, due: null, repeat: null, starred: false, createdAt: NOW + i, doneAt: null, kind: null, parent: null, order: null, focusOrder: null }))
     // Two start from copies of one file, one of them edited before sync.
     const devices = [new Device("aaaaaaaa", shared), new Device("bbbbbbbb", shared.map((t, i) => i ? t : { ...t, text: "Edited copy" })), new Device("cccccccc"), new Device("dddddddd")]
     devices.forEach((d) => { d.offset = Math.floor((r() - 0.5) * 100_000) })
@@ -416,8 +448,8 @@ test("devices that edit and sync at random always end up equal", () => {
       else if (action < 0.6) d.edit((t) => T.editTask(t, id, `Title ${step}`, d.task(id).description), now)
       else if (action < 0.7) d.edit((t) => T.editTask(t, id, d.task(id).text, `Text ${step}`), now)
       else if (action < 0.78) d.edit((t) => T.setDone(t, id, d.task(id).doneAt === null, now, d.sync.deleted), now)
-      else if (action < 0.86) d.edit((t) => T.toggleStar(t, id), now)
-      else if (action < 0.82) d.edit((t) => {
+      else if (action < 0.79) d.edit((t) => T.toggleStar(t, id), now)
+      else if (action < 0.83) d.edit((t) => {
         const items = T.itemsOf(d.task(id))
         const item = items.length ? pick(items).id : ""
         const op = r()
@@ -425,6 +457,19 @@ test("devices that edit and sync at random always end up equal", () => {
         if (op < 0.6) return T.tickItem(t, id, item, r() < 0.7)
         if (op < 0.75) return T.editItem(t, id, item, `Edited ${step}`)
         return op < 0.9 ? T.removeItem(t, id, item) : T.moveItem(t, id, item, Math.floor(r() * items.length))
+      }, now)
+      else if (action < 0.87) d.edit((t) => {
+        const other = pick(d.tasks).id
+        return pick([
+          () => T.addTask(t, { text: `Place ${step}`, kind: pick(["area", "project", "heading"]), parent: other }, now, r()),
+          () => P.setParent(t, id, pick([other, null]), now),
+          () => P.move(t, id, other, null, now),
+          () => P.moveInFocus(t, id, Math.floor(r() * 4), "2027-01-15"),
+          () => P.plan(t, id, pick(["2027-01-15", "2027-01-20", "someday", null]), "2027-01-15"),
+          () => P.finishProject(t, id, now),
+          () => P.remove(t, id),
+          () => P.clearDone(t)
+        ])()
       }, now)
       else if (action < 0.88) d.edit((t) => T.setRepeat(t, id, pick(["1w", "1m", "3d+", null])), now)
       else if (action < 0.9) d.edit((t) => T.setDue(t, id, pick(["2027-01-01", "2027-02-02", null])), now)
