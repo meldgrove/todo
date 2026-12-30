@@ -51,12 +51,13 @@ internal fun taskJson(task: Task) = buildJsonObject {
     put("description", JsonPrimitive(task.description))
     put("start", JsonPrimitive(task.start))
     put("due", JsonPrimitive(task.due))
+    put("repeat", JsonPrimitive(task.repeat))
     put("starred", JsonPrimitive(task.starred))
     put("createdAt", JsonPrimitive(task.createdAt))
     put("doneAt", JsonPrimitive(task.doneAt))
 }
 
-private val defaults = mapOf("description" to JsonPrimitive(""), "start" to JsonNull, "due" to JsonNull, "starred" to JsonPrimitive(false), "doneAt" to JsonNull)
+private val defaults = mapOf("description" to JsonPrimitive(""), "start" to JsonNull, "due" to JsonNull, "repeat" to JsonNull, "starred" to JsonPrimitive(false), "doneAt" to JsonNull)
 
 internal fun readTask(json: JsonElement): Task? {
     if (json !is JsonObject) return null

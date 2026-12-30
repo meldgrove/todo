@@ -6,8 +6,8 @@ import qs.Commons as Commons
 import qs.Ui as Ui
 import "tasks.js" as Tasks
 
-// One task opened from the list: its dates, and its title and plain-text
-// description, both edited in place. Changes save shortly after typing stops and when a
+// One task opened from the list: its dates, how often it repeats, and its
+// title and plain-text description, both edited in place. Changes save shortly after typing stops and when a
 // field loses focus. An emptied title is not saved; it comes back on leaving
 // the field.
 FocusScope {
@@ -38,7 +38,7 @@ FocusScope {
   property Item shortcutTarget: null
 
   signal backRequested()
-  // field: "start" or "due". anchor: the button the date picker hangs from.
+  // field: "start", "due", or "repeat". anchor: the button the date picker hangs from.
   signal dateRequested(string field, Item anchor)
 
   implicitHeight: layout.implicitHeight
@@ -165,6 +165,16 @@ FocusScope {
         foreground: detail.done ? detail.dim : detail.foreground
         fontFamily: detail.fontFamily
         onClicked: detail.dateRequested("due", dueButton)
+      }
+      Ui.Button {
+        id: repeatButton
+        iconText: "\udb81\udc56"
+        text: detail.task && Tasks.repeatLabel(detail.task.repeat) || "Repeat"
+        bordered: true
+        enabled: !detail.done
+        foreground: detail.done ? detail.dim : detail.foreground
+        fontFamily: detail.fontFamily
+        onClicked: detail.dateRequested("repeat", repeatButton)
       }
     }
 

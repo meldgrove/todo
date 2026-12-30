@@ -36,6 +36,9 @@ class TodoApp : Application() {
         scope.launch { if (store.edit(change)) sync.changed() }
     }
 
+    /** Finishes a task or opens it again. */
+    fun setDone(id: String, done: Boolean) = edit { it.setDone(id, done, System.currentTimeMillis(), store.list.value.sync?.deleted?.keys.orEmpty()) }
+
     /** The app is on the screen: connected all the time. */
     fun opened() {
         scope.launch { sync.hold() }

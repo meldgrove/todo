@@ -123,7 +123,7 @@ test("a deleted task stays deleted, also when it was edited later elsewhere", ()
 })
 
 test("turning on sync joins two lists and keeps every task", () => {
-  const task = (id, text) => ({ id, text, description: "", start: null, due: null, starred: false, createdAt: NOW, doneAt: null })
+  const task = (id, text) => ({ id, text, description: "", start: null, due: null, repeat: null, starred: false, createdAt: NOW, doneAt: null })
   const hub = new Hub()
   const a = new Device("aaaaaaaa", [task("t1", "On the laptop")])
   const b = new Device("bbbbbbbb", [task("t2", "On the phone")])
@@ -159,24 +159,25 @@ test("fields of a newer version are kept and passed on", () => {
   const [a, b] = [new Device("aaaaaaaa"), new Device("bbbbbbbb")]
   a.edit(add("Task", "t1"), NOW)
   hub.sync(a)
-  hub.records.get("t1").record.fields.repeat = ["weekly", `${NOW + 1}-0000-zzzzzzzz`]
+  hub.records.get("t1").record.fields.color = ["red", `${NOW + 1}-0000-zzzzzzzz`]
   hub.sync(b)
   b.edit((t) => T.editTask(t, "t1", "Changed", ""), NOW + 1000)
   hub.sync(b)
-  assert.equal(hub.records.get("t1").record.fields.repeat[0], "weekly")
-  assert.equal(b.task("t1").repeat, undefined)
+  assert.equal(hub.records.get("t1").record.fields.color[0], "red")
+  assert.equal(b.task("t1").color, undefined)
   assert.ok(S.readState(plain(b.sync), b.tasks))
 })
 
-// The tasks file of this device had it run a version without start dates.
+// The tasks file of this device had it run a version with only the first fields.
 function older(device) {
   const sync = plain(device.sync)
   for (const [id, stamps] of Object.entries(sync.stamps)) {
-    const { start, ...first } = stamps
-    if (start !== S.NEVER) sync.extra[id] = { ...sync.extra[id], start: [device.task(id).start, start] }
-    sync.stamps[id] = first
+    for (const f of ["start", "repeat"]) {
+      if (stamps[f] !== S.NEVER) sync.extra[id] = { ...sync.extra[id], [f]: [device.task(id)[f], stamps[f]] }
+      delete stamps[f]
+    }
   }
-  return JSON.stringify({ version: 3, tasks: plain(device.tasks).map(({ start, ...task }) => task), sync })
+  return JSON.stringify({ version: 3, tasks: plain(device.tasks).map(({ start, repeat, ...task }) => task), sync })
 }
 
 test("a start date survives a device whose version does not know it yet", () => {
@@ -261,12 +262,96 @@ function random(seed) {
   }
 }
 
+test("a repeating task finished on two devices has one next task", () => {
+  const hub = new Hub()
+  const [a, b] = [new Device("aaaaaaaa"), new Device("bbbbbbbb")]
+  const finish = (d, id, now, done = true) => d.edit((t) => T.setDone(t, id, done, now, d.sync.deleted), now)
+  const ids = (d) => plain(d.tasks.map((t) => t.id)).sort()
+  a.edit(add("Water the plants", "t1"), NOW)
+  a.edit((t) => T.setRepeat(t, "t1", "1w"), NOW + 1)
+  hub.sync(a)
+  hub.sync(b)
+  finish(a, "t1", NOW + 1000)
+  finish(b, "t1", NOW + 2000)
+  // A change to the next task counts, whoever finished last.
+  a.edit((t) => T.editTask(t, "t1-r2", "Water all plants", ""), NOW + 1500)
+  for (const d of [a, b, a]) hub.sync(d)
+  assert.deepEqual(ids(a), ["t1", "t1-r2"])
+  assert.deepEqual(content(a), content(b))
+  assert.equal(b.task("t1-r2").text, "Water all plants")
+
+  // Opened again on one of them, where nothing was changed since.
+  finish(a, "t1-r2", NOW + 2500)
+  finish(b, "t1-r2", NOW + 2600)
+  for (const d of [a, b, a]) hub.sync(d)
+  finish(a, "t1-r2", NOW + 2700, false)
+  for (const d of [a, b]) hub.sync(d)
+  assert.deepEqual(ids(b), ["t1", "t1-r2"])
+
+  // Opened and finished again: a deleted id is not used twice.
+  const c = new Device("cccccccc")
+  hub.sync(c)
+  c.edit((t) => T.editTask(t, "t1-r2", "Water the plants", ""), NOW + 3000)
+  finish(c, "t1-r2", NOW + 4000)
+  finish(c, "t1-r2", NOW + 5000, false)
+  assert.deepEqual(ids(c), ["t1", "t1-r2"])
+  finish(c, "t1-r2", NOW + 6000)
+  for (const d of [c, a, b]) hub.sync(d)
+  assert.deepEqual(ids(a), ["t1", "t1-r2", "t1-r5"])
+  assert.deepEqual(content(a), content(c))
+})
+
+test("a repeating task finished by an older version goes on", () => {
+  const ids = (d) => plain(d.tasks.map((t) => t.id)).sort()
+  const hub = new Hub()
+  const [a, b] = [new Device("aaaaaaaa"), new Device("bbbbbbbb")]
+  a.edit(add("Water the plants", "t1"), NOW)
+  a.edit((t) => T.setRepeat(t, "t1", "1w"), NOW + 1)
+  hub.sync(a)
+  hub.sync(b)
+  const record = plain(hub.records.get("t1").record)
+  record.fields.doneAt = [NOW + 1000, `${NOW + 1000}-0000-zzzzzzzz`]
+  hub.records.set("t1", { seq: ++hub.seq, record })
+  for (const d of [a, b, a]) hub.sync(d)
+  assert.deepEqual(plain(a.tasks.map((t) => t.id)), ["t1-r2", "t1"])
+  assert.deepEqual(content(a), content(b))
+  assert.equal(S.pendingCount(a.sync), 0)
+
+  // Deleting the next one ends it.
+  a.edit((t) => T.removeTask(t, "t1-r2"), NOW + 2000)
+  for (const d of [a, b, a]) hub.sync(d)
+  assert.deepEqual(plain(b.tasks.map((t) => t.id)), ["t1"])
+
+  // A new device adds the next one too, but not for a task from before sync,
+  // when nobody remembered that the next one was deleted.
+  const task = { ...plain(T.addTask([], { text: "Pay rent", repeat: "1m" }, NOW, 0.5))[0], doneAt: NOW + 1 }
+  const [early, late] = [new Hub(), new Hub()]
+  early.sync(new Device("eeeeeeee", [{ ...task, id: "t3" }]))
+  late.sync(new Device("eeeeeeee", [{ ...task, id: "t3" }]))
+  late.records.get("t3").record.fields.doneAt[1] = `${NOW + 1}-0000-zzzzzzzz`
+  const [f, g] = [new Device("ffffffff"), new Device("gggggggg")]
+  early.sync(f)
+  late.sync(g)
+  assert.deepEqual(ids(f), ["t3"])
+  assert.deepEqual(ids(g), ["t3", "t3-r2"])
+
+  // Ended also for a device that gets both changes at once.
+  const c = new Device("cccccccc")
+  c.edit(add("Feed the cat", "t2"), NOW)
+  c.edit((t) => T.setRepeat(t, "t2", "1d"), NOW + 1)
+  for (const d of [c, a]) hub.sync(d)
+  a.edit((t) => T.setDone(t, "t2", true, NOW + 3000, a.sync.deleted), NOW + 3000)
+  a.edit((t) => T.removeTask(t, "t2-r2"), NOW + 3001)
+  for (const d of [a, c, a]) hub.sync(d)
+  assert.deepEqual(plain(c.tasks.map((t) => t.id)).filter((id) => id.startsWith("t2")), ["t2"])
+})
+
 test("devices that edit and sync at random always end up equal", () => {
   for (let seed = 1; seed <= 400; seed++) {
     const r = random(seed)
     const pick = (list) => list[Math.floor(r() * list.length)]
     let hub = new Hub("one")
-    const shared = Array.from({ length: 3 }, (_, i) => ({ id: `s${i}`, text: `Shared ${i}`, description: "", start: null, due: null, starred: false, createdAt: NOW + i, doneAt: null }))
+    const shared = Array.from({ length: 3 }, (_, i) => ({ id: `s${i}`, text: `Shared ${i}`, description: "", start: null, due: null, repeat: null, starred: false, createdAt: NOW + i, doneAt: null }))
     // Two start from copies of one file, one of them edited before sync.
     const devices = [new Device("aaaaaaaa", shared), new Device("bbbbbbbb", shared.map((t, i) => i ? t : { ...t, text: "Edited copy" })), new Device("cccccccc"), new Device("dddddddd")]
     devices.forEach((d) => { d.offset = Math.floor((r() - 0.5) * 100_000) })
@@ -280,8 +365,9 @@ test("devices that edit and sync at random always end up equal", () => {
       else if (action < 0.45 || !id) d.edit(add(`New ${step}`, `n${step}`), now)
       else if (action < 0.6) d.edit((t) => T.editTask(t, id, `Title ${step}`, d.task(id).description), now)
       else if (action < 0.7) d.edit((t) => T.editTask(t, id, d.task(id).text, `Text ${step}`), now)
-      else if (action < 0.78) d.edit((t) => T.setDone(t, id, d.task(id).doneAt === null, now), now)
+      else if (action < 0.78) d.edit((t) => T.setDone(t, id, d.task(id).doneAt === null, now, d.sync.deleted), now)
       else if (action < 0.86) d.edit((t) => T.toggleStar(t, id), now)
+      else if (action < 0.88) d.edit((t) => T.setRepeat(t, id, pick(["1w", "1m", "3d+", null])), now)
       else if (action < 0.9) d.edit((t) => T.setDue(t, id, pick(["2027-01-01", "2027-02-02", null])), now)
       else if (action < 0.93) d.edit((t) => T.setStart(t, id, pick(["2027-01-01", "2027-02-02", null])), now)
       else if (action < 0.98) d.edit((t) => T.removeTask(t, id), now)

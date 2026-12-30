@@ -15,7 +15,7 @@
 // this version does not know is refused.
 
 var FORMAT_VERSION = 4
-var TASK_FIELDS = ["id", "text", "description", "start", "due", "starred", "createdAt", "doneAt"]
+var TASK_FIELDS = ["id", "text", "description", "start", "due", "repeat", "starred", "createdAt", "doneAt"]
 // A start date without a day: not now, but not forgotten.
 var SOMEDAY = "someday"
 var MAX_TEXT_LENGTH = 1000
@@ -238,6 +238,117 @@ function startLabel(start, today) {
   return (info.state === "overdue" ? "since " : "from ") + label
 }
 
+// ---- repeating ----------------------------------------------------------------
+
+// How often a task repeats, as text: "2w" every 2 weeks, "2w+" 2 weeks after
+// it was done, "1m@31" every month on the 31st, though its date is on an
+// earlier day because this month is shorter. d, w, m, y: days to years.
+var REPEAT = /^([1-9]\d{0,2})([dwmy])(\+|@(?:29|30|31))?$/
+var UNITS = { d: "day", w: "week", m: "month", y: "year" }
+
+function isRepeat(value) {
+  return typeof value === "string" && REPEAT.test(value) && !/[dw]@/.test(value)
+}
+
+// Without the day of the month: a new date sets its own.
+function withoutDay(repeat) {
+  return repeat === null ? null : repeat.replace(/@.*/, "")
+}
+
+// "every week", "every 2 weeks", "2 weeks after done", "" for none.
+function repeatLabel(repeat) {
+  var m = REPEAT.exec(repeat || "")
+  if (!m) return ""
+  var often = m[1] === "1" ? UNITS[m[2]] : m[1] + " " + UNITS[m[2]] + "s"
+  return m[3] === "+" ? (m[1] === "1" ? "1 " : "") + often + " after done" : "every " + often
+}
+
+// What a typed repeat means, in English or German: "2 weeks", "every month",
+// "täglich", "3 days after done", "2w+". "" for "never", null for
+// anything else.
+function parseRepeat(text) {
+  var t = text.toLowerCase().replace(/\s+/g, " ").trim()
+  if (/^(never|no|none|nie|nein)$/.test(t)) return ""
+  var after = / ?\+$| (after|nach) .+$/
+  var end = after.test(t) ? "+" : ""
+  t = t.replace(after, "").replace(/^(every|each|alle|jede[nrs]?) /, "")
+  var words = [/^(daily|täglich|taeglich)$/, /^(weekly|wöchentlich|woechentlich)$/, /^(monthly|monatlich)$/, /^(yearly|annually|jährlich|jaehrlich)$/]
+  for (var i = 0; i < words.length; i++) if (words[i].test(t)) return "1" + "dwmy".charAt(i) + end
+  var m = /^(?:(\d{1,3}) ?)?(?:(d|days?|t|tage?n?)|(w|wks?|weeks?|wochen?)|(m|mon|months?|monate?n?)|(y|years?|j|jahre?n?))$/.exec(t)
+  var repeat = m ? Number(m[1] || 1) + (m[2] ? "d" : m[3] ? "w" : m[4] ? "m" : "y") + end : ""
+  return isRepeat(repeat) ? repeat : null
+}
+
+// The day n months after key, on this day of the month or its last. null
+// after the year 9999.
+function monthsLater(key, n, day) {
+  var first = addMonths(key.substring(0, 8) + "01", n)
+  if (!isDateKey(first)) return null
+  var last = new Date(Number(first.substring(0, 4)), Number(first.substring(5, 7)), 0).getDate()
+  return first.substring(0, 8) + pad2(Math.min(day, last))
+}
+
+// The first day after today on the schedule that has a turn on base.
+function nextTurn(base, n, unit, day, today) {
+  if (unit === "d" || unit === "w") {
+    var days = unit === "w" ? 7 * n : n
+    return addDays(base, days * Math.max(1, Math.floor(daysBetween(base, today) / days) + 1))
+  }
+  var months = unit === "y" ? 12 * n : n
+  var past = 12 * (Number(today.substring(0, 4)) - Number(base.substring(0, 4))) + Number(today.substring(5, 7)) - Number(base.substring(5, 7))
+  var turn = Math.max(1, Math.floor(past / months))
+  while (monthsLater(base, months * turn, day) <= today) turn++
+  return monthsLater(base, months * turn, day)
+}
+
+// The task that follows a repeating one when it is done, or null. It depends
+// only on that task, so every device makes the same one. The due date moves,
+// or the start date of a task without one; both keep their distance. A task
+// without dates starts again on the next turn. The star stays behind: it is
+// for now.
+function nextTask(task, id) {
+  var m = REPEAT.exec(task.repeat || "")
+  if (!m || task.doneAt === null || id.length > 64) return null
+  var today = dateKey(new Date(task.doneAt))
+  var start = notSomeday(task.start)
+  var base = task.due || start || today
+  var n = Number(m[1])
+  var day = m[3] && m[3] !== "+" ? Number(m[3].substring(1)) : Number(base.substring(8))
+  var date = m[3] !== "+" ? nextTurn(base, n, m[2], day, today)
+    : m[2] === "d" || m[2] === "w" ? addDays(today, m[2] === "w" ? 7 * n : n)
+    : addMonths(today, m[2] === "y" ? 12 * n : n)
+  var early = task.due && start ? addDays(date, -daysBetween(start, task.due)) : null
+  if (!isDateKey(date) || (early !== null && !isDateKey(early))) return null
+  var short = m[3] !== "+" && (m[2] === "m" || m[2] === "y") && Number(date.substring(8)) !== day
+  return {
+    id: id,
+    text: task.text,
+    description: task.description,
+    start: task.due ? early : date,
+    due: task.due ? date : null,
+    repeat: m[3] === "+" ? task.repeat : m[1] + m[2] + (short ? "@" + day : ""),
+    starred: false,
+    createdAt: task.doneAt,
+    doneAt: null
+  }
+}
+
+// The id of the task after this one: "t1", "t1-r2", "t1-r3". A deleted one is
+// skipped, since it would be deleted again.
+// deleted: ids that sync has seen deleted, as keys.
+function nextId(task, deleted) {
+  var m = /^(.*)-r(\d+)$/.exec(task.id)
+  var root = m ? m[1] : task.id
+  var n = m ? Number(m[2]) + 1 : 2
+  while (deleted && Object.prototype.hasOwnProperty.call(deleted, root + "-r" + n)) n++
+  return root + "-r" + n
+}
+
+// Whether a new task with this id follows a repeating one.
+function isNext(id) {
+  return /-r\d+$/.test(id)
+}
+
 // ---- storage ----------------------------------------------------------------
 
 // At most max characters of trimmed text, without half an emoji at the cut or
@@ -280,6 +391,7 @@ function normalizeTask(raw) {
     description: cleanDescription(raw.description),
     start: isStart(raw.start) ? raw.start : null,
     due: isDateKey(raw.due) ? raw.due : null,
+    repeat: isRepeat(raw.repeat) ? raw.repeat : null,
     starred: raw.starred === true,
     createdAt: finiteOrNull(raw.createdAt) || 0,
     doneAt: finiteOrNull(raw.doneAt)
@@ -329,12 +441,13 @@ function parseStore(text) {
 }
 
 // Whether a stored task is exactly what normalizeTask made of it.
-// description, start, due, starred, and doneAt may be left out.
+// description, start, due, repeat, starred, and doneAt may be left out.
 function readsBack(raw, task) {
   return raw.text === task.text
     && (raw.description === undefined ? "" : raw.description) === task.description
     && (raw.start === undefined ? null : raw.start) === task.start
     && (raw.due === undefined ? null : raw.due) === task.due
+    && (raw.repeat === undefined ? null : raw.repeat) === task.repeat
     && (raw.starred === undefined ? false : raw.starred) === task.starred
     && raw.createdAt === task.createdAt
     && (raw.doneAt === undefined ? null : raw.doneAt) === task.doneAt
@@ -353,7 +466,7 @@ function newId(now, random) {
   return "t" + Math.floor(now).toString(36) + Math.floor(random * 1679616).toString(36)
 }
 
-// draft: the new task's text and, if set, description, start, due, starred.
+// draft: the new task's text and, if set, description, start, due, repeat, starred.
 function addTask(tasks, draft, now, random) {
   var due = isDateKey(draft.due) ? draft.due : null
   var starred = draft.starred === true
@@ -367,6 +480,7 @@ function addTask(tasks, draft, now, random) {
     description: cleanDescription(draft.description),
     start: isStart(draft.start) && !(draft.start === SOMEDAY && (due || starred)) ? draft.start : null,
     due: due,
+    repeat: isRepeat(draft.repeat) ? draft.repeat : null,
     starred: starred,
     createdAt: Math.floor(now),
     doneAt: null
@@ -388,8 +502,18 @@ function update(tasks, id, change) {
   })
 }
 
-function setDone(tasks, id, done, now) {
-  return update(tasks, id, { doneAt: done ? Math.floor(now) : null })
+// Finishing a repeating task adds the next one, and opening it again takes
+// that one away unless it was changed since. deleted: as for nextId.
+function setDone(tasks, id, done, now, deleted) {
+  var task = findTask(tasks, id)
+  if (!task || (task.doneAt !== null) === done) return tasks
+  var after = update(tasks, id, { doneAt: done ? Math.floor(now) : null })
+  var next = nextTask(done ? findTask(after, id) : task, nextId(task, deleted))
+  if (!next) return after
+  var there = findTask(tasks, next.id)
+  if (done) return there ? after : [next].concat(after)
+  // Finished on two devices, createdAt is from the one that was first.
+  return there && TASK_FIELDS.every(function(f) { return f === "createdAt" || there[f] === next[f] }) ? removeTask(after, next.id) : after
 }
 
 // A done task keeps its star and dates: the same list. A star or a due date
@@ -416,14 +540,20 @@ function editTask(tasks, id, text, description) {
 function setDue(tasks, id, due) {
   var task = findTask(tasks, id)
   if (!task || task.doneAt !== null) return tasks
-  return update(tasks, id, isDateKey(due) ? { due: due, start: notSomeday(task.start) } : { due: null })
+  return update(tasks, id, isDateKey(due) ? { due: due, start: notSomeday(task.start), repeat: withoutDay(task.repeat) }
+    : { due: null, repeat: withoutDay(task.repeat) })
 }
 
 function setStart(tasks, id, start) {
   var task = findTask(tasks, id)
   if (!task || task.doneAt !== null) return tasks
-  if (start === SOMEDAY) return update(tasks, id, { start: SOMEDAY, due: null, starred: false })
-  return update(tasks, id, { start: isDateKey(start) ? start : null })
+  if (start === SOMEDAY) return update(tasks, id, { start: SOMEDAY, due: null, repeat: withoutDay(task.repeat), starred: false })
+  return update(tasks, id, { start: isDateKey(start) ? start : null, repeat: task.due === null ? withoutDay(task.repeat) : task.repeat })
+}
+
+function setRepeat(tasks, id, repeat) {
+  var task = findTask(tasks, id)
+  return task && task.doneAt === null ? update(tasks, id, { repeat: isRepeat(repeat) ? repeat : null }) : tasks
 }
 
 function notSomeday(start) {

@@ -1,7 +1,10 @@
 package io.github.meldgrove.todo
 
 import java.time.DateTimeException
+import java.time.Instant
 import java.time.LocalDate
+import java.time.YearMonth
+import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 
 // Task logic, the same as tasks.js in the root of the repository: cleaning,
@@ -13,13 +16,14 @@ const val MAX_DESCRIPTION = 10000
 /** A start date without a day: not now, but not forgotten. */
 const val SOMEDAY = "someday"
 
-/** due is a local day "YYYY-MM-DD", start too or SOMEDAY; createdAt and doneAt are ms since 1970. */
+/** due is a local day "YYYY-MM-DD", start too or SOMEDAY; repeat as Repeat reads it; createdAt and doneAt are ms since 1970. */
 data class Task(
     val id: String,
     val text: String,
     val description: String = "",
     val start: String? = null,
     val due: String? = null,
+    val repeat: String? = null,
     val starred: Boolean = false,
     val createdAt: Long,
     val doneAt: Long? = null,
@@ -66,6 +70,84 @@ fun isStart(text: String) = text == SOMEDAY || isDay(text)
 
 val taskId = Regex("[A-Za-z0-9_-]{1,64}")
 
+// ---- repeating ----------------------------------------------------------------
+
+private val repeatFormat = Regex("""([1-9]\d{0,2})([dwmy])(\+|@(?:29|30|31))?""")
+
+fun isRepeat(text: String) = Repeat.parse(text) != null
+
+/**
+ * "2w" every 2 weeks, "2w+" 2 weeks after it was done, "1m@31" every month on the 31st, though its date is on an earlier day because
+ * this month is shorter. unit: d, w, m, y for days to years.
+ */
+data class Repeat(val every: Int, val unit: Char, val afterDone: Boolean = false, val day: Int? = null) {
+    override fun toString() = "$every$unit" + (if (afterDone) "+" else "") + (day?.let { "@$it" } ?: "")
+
+    companion object {
+        fun parse(text: String): Repeat? {
+            val (every, unit, end) = repeatFormat.matchEntire(text)?.destructured ?: return null
+            if (end.startsWith("@") && unit in "dw") return null
+            return Repeat(every.toInt(), unit[0], end == "+", end.removePrefix("@").toIntOrNull())
+        }
+    }
+}
+
+/** A new date sets its own day of the month. */
+private fun withoutDay(repeat: String?) = repeat?.substringBefore('@')
+
+private fun monthsLater(date: LocalDate, months: Long, day: Int): LocalDate =
+    YearMonth.from(date).plusMonths(months).let { it.atDay(minOf(day, it.lengthOfMonth())) }
+
+/** The first day after today on the schedule that has a turn on base. */
+private fun nextTurn(base: LocalDate, every: Int, unit: Char, day: Int, today: LocalDate): LocalDate {
+    if (unit in "dw") {
+        val days = if (unit == 'w') 7L * every else every.toLong()
+        return base.plusDays(days * maxOf(1, Math.floorDiv(ChronoUnit.DAYS.between(base, today), days) + 1))
+    }
+    val months = if (unit == 'y') 12L * every else every.toLong()
+    var turn = maxOf(1, Math.floorDiv(ChronoUnit.MONTHS.between(YearMonth.from(base), YearMonth.from(today)), months))
+    while (monthsLater(base, months * turn, day) <= today) turn++
+    return monthsLater(base, months * turn, day)
+}
+
+/**
+ * The task that follows a repeating one when it is done, or null: nextTask in tasks.js. It depends only on that task, so every device
+ * makes the same one.
+ */
+fun nextTask(task: Task, id: String): Task? {
+    val repeat = task.repeat?.let(Repeat::parse) ?: return null
+    if (task.doneAt == null || id.length > 64) return null
+    val today = Instant.ofEpochMilli(task.doneAt).atZone(ZoneId.systemDefault()).toLocalDate()
+    val base = task.dueDate ?: task.startDate ?: today
+    val day = repeat.day ?: base.dayOfMonth
+    val every = repeat.every.toLong()
+    val date = if (!repeat.afterDone) nextTurn(base, repeat.every, repeat.unit, day, today) else when (repeat.unit) {
+        'd' -> today.plusDays(every)
+        'w' -> today.plusWeeks(every)
+        'm' -> today.plusMonths(every)
+        else -> today.plusYears(every)
+    }
+    val early = task.dueDate?.let { due -> task.startDate?.let { date.minusDays(ChronoUnit.DAYS.between(it, due)) } }
+    if (listOfNotNull(date, early).any { it.year !in 1000..9999 }) return null
+    val short = !repeat.afterDone && repeat.unit in "my" && date.dayOfMonth != day
+    return Task(
+        id, task.text, task.description,
+        start = (if (task.due != null) early else date)?.toString(), due = if (task.due != null) date.toString() else null,
+        repeat = repeat.copy(day = if (short) day else null).toString(), createdAt = task.doneAt,
+    )
+}
+
+private val nextFormat = Regex("(.*)-r([0-9]+)")
+
+/** The id of the task after this one: "t1", "t1-r2", "t1-r3". Deleted ones are skipped, since they would be deleted again. */
+fun nextId(id: String, deleted: Set<String>): String {
+    val (root, number) = nextFormat.matchEntire(id)?.destructured?.let { (root, number) -> root to number.toLong() } ?: (id to 1L)
+    return generateSequence(number + 1) { it + 1 }.map { "$root-r$it" }.first { it !in deleted }
+}
+
+/** Whether a new task with this id follows a repeating one. */
+fun isNext(id: String) = nextFormat.matches(id)
+
 // ---- changes: each returns a new list, or the same when nothing changes -----
 
 private fun List<Task>.change(id: String, change: (Task) -> Task): List<Task> {
@@ -95,9 +177,11 @@ fun List<Task>.edit(id: String, title: String? = null, description: String? = nu
 // A star or a due date brings a task back from Someday, and Someday takes both away.
 
 /** start: a day, SOMEDAY, or null. */
-fun Task.withStart(start: String?) = if (start == SOMEDAY) copy(start = SOMEDAY, due = null, starred = false) else copy(start = start)
+fun Task.withStart(start: String?) = if (start == SOMEDAY) copy(start = SOMEDAY, due = null, repeat = withoutDay(repeat), starred = false)
+    else copy(start = start, repeat = if (due == null) withoutDay(repeat) else repeat)
 
-fun Task.withDue(due: LocalDate?) = if (due == null) copy(due = null) else copy(due = due.toString(), start = start.takeIf { it != SOMEDAY })
+fun Task.withDue(due: LocalDate?) =
+    copy(due = due?.toString(), start = start.takeIf { due == null || it != SOMEDAY }, repeat = withoutDay(repeat))
 
 fun Task.withStar(starred: Boolean) = if (!starred) copy(starred = false) else copy(starred = true, start = start.takeIf { it != SOMEDAY })
 
@@ -105,9 +189,23 @@ fun List<Task>.setStart(id: String, start: String?) = change(id) { if (it.open) 
 
 fun List<Task>.setDue(id: String, due: LocalDate?) = change(id) { if (it.open) it.withDue(due) else it }
 
+fun List<Task>.setRepeat(id: String, repeat: Repeat?) = change(id) { if (it.open) it.copy(repeat = repeat?.toString()) else it }
+
 fun List<Task>.toggleStar(id: String) = change(id) { if (it.open) it.withStar(!it.starred) else it }
 
-fun List<Task>.setDone(id: String, done: Boolean, now: Long) = change(id) { if (done != it.open) it else it.copy(doneAt = if (done) now else null) }
+/**
+ * Finishing a repeating task adds the next one, and opening it again takes that one away unless it was changed since.
+ * deleted: ids that sync has seen deleted.
+ */
+fun List<Task>.setDone(id: String, done: Boolean, now: Long, deleted: Set<String> = emptySet()): List<Task> {
+    val task = find { it.id == id }?.takeIf { it.open == done } ?: return this
+    val after = change(id) { it.copy(doneAt = if (done) now else null) }
+    val next = nextTask(if (done) task.copy(doneAt = now) else task, nextId(id, deleted)) ?: return after
+    val there = find { it.id == next.id }
+    return if (done) if (there == null) listOf(next) + after else after
+    // Finished on two devices, createdAt is from the one that was first.
+    else if (there?.copy(createdAt = next.createdAt) == next) after.remove(next.id) else after
+}
 
 fun List<Task>.remove(id: String) = if (any { it.id == id }) filter { it.id != id } else this
 

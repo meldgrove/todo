@@ -17,9 +17,10 @@
 //   describing      the typed task's description field is open
 //   newStart        the typed task's start date, "" for none
 //   newDue          its due date, "" for none
+//   newRepeat       how often it repeats (tasks.js), "" for not
 //   newStarred      whether the typed task is starred
 //   pickerTarget    what the date picker sets: "" the typed task, else a task id
-//   pickerField     and which date of it: "start" or "due"
+//   pickerField     and what of it: "start", "due", or "repeat"
 //
 // step(state, event, ctx) returns { state, effects }, or null when the event
 // does nothing (a key that is no shortcut then goes on to the field).
@@ -31,11 +32,11 @@
 //   description  the typed task's description
 //   taskOpen     a task opened from the list is shown instead of the list
 //   store        TaskStore: tasks, today, add, setDone, toggleStar, setStart,
-//                setDue
+//                setDue, setRepeat
 //
 // Events: { type: ... }
 //   key           name ("Escape", "Enter", "Up", "Down", "Ctrl+S", "Ctrl+D",
-//                 "Ctrl+F", "Ctrl+Enter", "Alt+1" to "Alt+3", "Ctrl+?"), from: "title" (the title
+//                 "Ctrl+R", "Ctrl+F", "Ctrl+Enter", "Alt+1" to "Alt+3", "Ctrl+?"), from: "title" (the title
 //                 field, before it handles the key), "description" (the typed
 //                 task's description, likewise), or "other" (anything else,
 //                 also what the title field passes on)
@@ -47,7 +48,7 @@
 //   tab           tab: a tab button
 //   shortcuts     the keyboard shortcuts button
 //   open          id: a click on a task's row
-//   pickDate      field: "start" or "due", id: that date's button ("" the
+//   pickDate      field: "start", "due", or "repeat", id: its button ("" the
 //                 typed task's)
 //   picked        date: the date picker's choice
 //   back          back to the list, ready to type a task
@@ -73,6 +74,7 @@ function initial(surface) {
     describing: false,
     newStart: "",
     newDue: "",
+    newRepeat: "",
     newStarred: false,
     pickerTarget: "",
     pickerField: "due"
@@ -148,9 +150,9 @@ function key(r, event, ctx) {
     else r.effects.close = true
     return true
   }
-  if (name === "Ctrl+S" || name === "Ctrl+D") {
+  if (name === "Ctrl+S" || name === "Ctrl+D" || name === "Ctrl+R") {
     back(r)
-    pickDate(r, name === "Ctrl+S" ? "start" : "due", selected ? selected.id : "", ctx)
+    pickDate(r, name === "Ctrl+S" ? "start" : name === "Ctrl+D" ? "due" : "repeat", selected ? selected.id : "", ctx)
     return true
   }
   if (name === "Ctrl+F") {
@@ -248,6 +250,9 @@ function move(r, delta, selected, ctx) {
   }
 }
 
+// Where the state has what the picker sets for the typed task.
+var NEW = { start: "newStart", due: "newDue", repeat: "newRepeat" }
+
 // The date picker for a task, or for the typed task (id ""). A done task
 // keeps its dates, so the picker does not open for it.
 function pickDate(r, field, id, ctx) {
@@ -255,31 +260,31 @@ function pickDate(r, field, id, ctx) {
   if (id === "") {
     r.state.pickerTarget = ""
     r.state.pickerField = field
-    r.effects.picker = { target: "", field: field, current: field === "start" ? r.state.newStart : r.state.newDue }
+    r.effects.picker = { target: "", field: field, current: r.state[NEW[field]] }
     return
   }
   var task = Tasks.findTask(ctx.store.tasks, id)
   if (!task || task.doneAt !== null) return
   r.state.pickerTarget = id
   r.state.pickerField = field
-  r.effects.picker = { target: id, field: field, current: (field === "start" ? Tasks.startOf(task) : task.due) || "" }
+  r.effects.picker = { target: id, field: field, current: (field === "start" ? Tasks.startOf(task) : field === "due" ? task.due : Tasks.withoutDay(task.repeat)) || "" }
 }
 
 function picked(r, date, ctx) {
   var target = r.state.pickerTarget
-  var start = r.state.pickerField === "start"
+  var field = r.state.pickerField
   if (target === "") {
-    if (start) r.state.newStart = date
-    else r.state.newDue = date
-    if (start && date === Tasks.SOMEDAY) {
+    r.state[NEW[field]] = date
+    if (field === "start" && date === Tasks.SOMEDAY) {
       r.state.newDue = ""
       r.state.newStarred = false
-    } else if (!start && date !== "") {
+    } else if (field === "due" && date !== "") {
       leaveSomeday(r.state)
     }
   } else {
-    if (start) ctx.store.setStart(target, date)
-    else ctx.store.setDue(target, date)
+    if (field === "start") ctx.store.setStart(target, date)
+    else if (field === "due") ctx.store.setDue(target, date)
+    else ctx.store.setRepeat(target, date)
     // The task may move to another section; keep the selection in view.
     if (target === r.state.selectedId) r.effects.reveal = target
   }
@@ -300,11 +305,12 @@ function leaveSomeday(s) {
 function submit(r, ctx) {
   var s = r.state
   if (ctx.typed.trim() === "") return false
-  var id = ctx.store.add({ text: ctx.typed, description: ctx.description, start: s.newStart, due: s.newDue, starred: s.newStarred })
+  var id = ctx.store.add({ text: ctx.typed, description: ctx.description, start: s.newStart, due: s.newDue, repeat: s.newRepeat, starred: s.newStarred })
   if (id === "") return false
   s.describing = false
   s.newStart = ""
   s.newDue = ""
+  s.newRepeat = ""
   s.newStarred = false
   r.effects.focus = "title"
   r.effects.clearTyped = true

@@ -10,6 +10,8 @@ The words the code, the tests, and the README use for To Do's parts.
   dates, which sorts the task into To do's sections.
 - **Someday**: a start date without a day (`start` is `"someday"`), for a task
   with neither a star nor a due date. It has its own section in To do.
+- **Repeat**: how often a task comes back (`repeat`), on its date or after it
+  is done. **Next task** (`nextTask`): the one that finishing it adds.
 - **Tasks file**: `tasks.json` in `$XDG_STATE_HOME/omarchy-todo/`, loaded and
   saved by `TaskStore.qml`. The store never writes over a file it cannot
   read; while it shows an error, it refuses changes.
@@ -22,7 +24,7 @@ The words the code, the tests, and the README use for To Do's parts.
 - **Typed task**: the task being written in the field at the top, with its
   own dates, star, and description, until it is added.
 - **Selected task**: the task picked in the list with Up and Down. Ctrl+S,
-  Ctrl+D, and Ctrl+F act on it, or on the typed task while none is selected. Ctrl+Enter
+  Ctrl+D, Ctrl+R, and Ctrl+F act on it, or on the typed task while none is selected. Ctrl+Enter
   finishes it. Typing unselects it.
 - **Opened task**: a task shown in place of the list (Enter on the selected
   task, or a click), its title and description edited in place.
