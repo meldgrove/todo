@@ -127,6 +127,25 @@ class VectorsTest {
         }
     }
 
+    @Test fun drops() {
+        val drops = vectors.getValue("drops")
+        val today = LocalDate.parse(drops.text("today"))
+        var tasks = tasks(drops.get("tasks"))
+        drops.get("steps").jsonArray.forEachIndexed { i, step ->
+            fun ids(name: String) = step.get(name).takeUnless { it is JsonNull }?.jsonArray?.map { it.string()!! }
+            val list = step.text("list")
+            val id = step.text("id")
+            val at = "step $i: $id in $list, ${ids("shown")}"
+            val places = Places(tasks)
+            assertEquals(at, ids("up"), places.stepped(list, id, -1, today))
+            assertEquals(at, ids("down"), places.stepped(list, id, 1, today))
+            val changed = tasks(step.get("changed")).associateBy { it.id }
+            val next = tasks.drop(list, ids("shown")!!, id, today, step.get("now").long()!!, ids("folded")!!.toSet())
+            assertEquals(at, tasks.map { changed[it.id] ?: it }, next)
+            tasks = step.get("removed").string()?.let(next::remove) ?: next
+        }
+    }
+
     @Test fun `undo takes back only what was changed`() {
         val before = listOf(Task("t1", "Task", repeat = "1w", due = "2027-01-15", createdAt = 1), Task("t2", "Other", createdAt = 1))
         val after = before.setDone("t1", true, 5).setStart("t2", SOMEDAY)

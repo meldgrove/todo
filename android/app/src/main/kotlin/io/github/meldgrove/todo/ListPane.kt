@@ -89,27 +89,14 @@ fun entries(places: Places, view: String, today: LocalDate): List<Entry> = place
     if (section.key == view && at == 0) rows else listOf(Entry.Title(section)) + rows
 }
 
-/** Whether tasks in this list are in an order made by hand. */
-private fun canReorder(view: String) = when (View.of(view)) {
-    View.UPCOMING, View.ANYTIME, View.DONE -> false
-    else -> true
+/** Moves a row up (-1) or down (1) by one: what a drag does, for those who can't drag. null at the end. */
+private fun Home.step(places: Places, list: String, id: String, by: Int, today: LocalDate): (() -> Unit)? {
+    val rows = places.stepped(list, id, by, today) ?: return null
+    return { edit { it.drop(list, rows, id, today, System.currentTimeMillis()) } }
 }
 
-/** A dragged row was let go at this place of the rows shown. The list may have changed since: it goes below the same row, or the next above that is still there. */
-internal fun dropped(tasks: List<Task>, view: String, shown: List<Entry>, from: Int, today: LocalDate): List<Task> {
-    val id = shown[from].key
-    val places = Places(tasks)
-    val (own, others) = entries(places, view, today).partition { it.key == id }
-    if (own.isEmpty()) return tasks
-    val at = shown.take(from).asReversed().firstNotNullOfOrNull { above -> others.indexOfFirst { it.key == above.key }.takeIf { it >= 0 } }?.plus(1) ?: 0
-    val order = others.take(at) + own + others.drop(at)
-    if (view == View.FOCUS.key) return tasks.moveInFocus(id, at, today)
-    fun neighbour(n: Int) = (order.getOrNull(n) as? Entry.Row)?.key
-    // In a project, the heading above it is what it is in then.
-    val heading = order.take(at).filterIsInstance<Entry.Title>().lastOrNull()?.section?.place
-    val to = if (places[view]?.kind == Kind.PROJECT) To(heading ?: view) else null
-    return tasks.move(id, neighbour(at - 1), neighbour(at + 1), System.currentTimeMillis(), to)
-}
+/** The ids of these rows, also of headings. */
+private fun List<Entry>.ids() = map { (it as? Entry.Title)?.section?.place ?: it.key }
 
 /** The list, with its title. */
 @Composable
@@ -178,7 +165,7 @@ fun ListPane(app: TodoApp, home: Home, places: Places, today: LocalDate, error: 
                             onDrag = { by ->
                                 if (reorder.dragged != task.id) {
                                     moved += by
-                                    if (abs(moved) > 12 && canReorder(view)) {
+                                    if (abs(moved) > 12 && places.ordered(view)) {
                                         home.unselect()
                                         reorder.start(task.id, shown)
                                         reorder.drag(moved)
@@ -191,7 +178,7 @@ fun ListPane(app: TodoApp, home: Home, places: Places, today: LocalDate, error: 
                             },
                             onDrop = {
                                 moved = 0f
-                                scope.launch { reorder.drop(shown) { order, at -> app.edit { dropped(it, view, order, at, today) } } }
+                                scope.launch { reorder.drop(shown) { order, at -> app.edit { it.drop(view, order.ids(), order[at].key, today, System.currentTimeMillis()) } } }
                             },
                         )
                     }
@@ -227,13 +214,13 @@ private fun EntryRow(app: TodoApp, home: Home, places: Places, today: LocalDate,
     else Swipe(R.string.today, R.drawable.ic_focus, MaterialTheme.colorScheme.primary, leaves = view != null) { home.plan(listOf(id), today.toString()) }
     val pick = Swipe(R.string.pick_day, R.drawable.ic_upcoming, LocalPalette.current.sand) { home.sheet = Sheet.Day(listOf(id)) }
     val swipes = task.open && task.kind == null && !home.selecting && home.open == null && !lifted
-    val reorders = canReorder(home.view) && !home.selecting
-    val actions = if (!task.open) emptyList() else listOfNotNull(
+    val reorders = places.ordered(home.view) && !home.selecting
+    val actions = if (!task.open) emptyList() else listOf<Triple<Int, Boolean, () -> Unit>>(
         Triple(plan.label, task.kind == null, plan.act),
         Triple(R.string.pick_day, task.kind == null, pick.act),
         Triple(R.string.select, task.kind == null) { home.toggle(id) },
-        Triple(R.string.move_up, reorders) { app.edit { it.step(home.view, id, -1, today) } },
-        Triple(R.string.move_down, reorders) { app.edit { it.step(home.view, id, 1, today) } },
+        Triple(R.string.move_up, reorders) { home.step(places, home.view, id, -1, today)?.invoke() },
+        Triple(R.string.move_down, reorders) { home.step(places, home.view, id, 1, today)?.invoke() },
     ).filter { it.second }.map { (label, _, act) ->
         CustomAccessibilityAction(stringResource(label)) {
             act()
@@ -257,17 +244,6 @@ private fun EntryRow(app: TodoApp, home: Home, places: Places, today: LocalDate,
     }
 }
 
-/** Moves a task up or down by one, also past a heading: what a drag does, for those who can't drag. */
-private fun List<Task>.step(view: String, id: String, by: Int, today: LocalDate): List<Task> {
-    val places = Places(this)
-    val order = entries(places, view, today).toMutableList()
-    val from = order.indexOfFirst { it.key == id }
-    val other = order.getOrNull(from + by) ?: return this
-    if (other is Entry.Title && other.section.place == null) return this
-    order.add(from + by, order.removeAt(from))
-    return dropped(this, view, order, from + by, today)
-}
-
 // ---- titles ---------------------------------------------------------------------
 
 @Composable
@@ -286,7 +262,7 @@ private fun Header(app: TodoApp, home: Home, places: Places, today: LocalDate) {
                 today.format("EEEdMMM", LocalLocale.current.platformLocale), Modifier.padding(end = 12.dp, top = 8.dp), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium,
             )
             if (view == View.DONE && places.tasks.any { !it.open }) TextButton({ home.sheet = Sheet.ClearDone }) { Text(stringResource(R.string.clear_done)) }
-            if (place != null) PlaceMenu(app, home, places, place)
+            if (place != null) PlaceMenu(home, places, place, today)
         }
         if (place?.kind == Kind.PROJECT) {
             val about = listOfNotNull(places.parentOf(place)?.text, if (place.open) place.dueDate?.let { dueLabel(it, today) } else stringResource(R.string.done))
@@ -322,7 +298,7 @@ private fun SectionTitle(home: Home, places: Places, section: Section, today: Lo
         }
         place != null && place.kind == Kind.HEADING -> Row(Modifier.fillMaxWidth().padding(start = 22.dp, end = 8.dp, top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(place.text, Modifier.weight(1f).semantics { heading() }, colors.primary, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            HeadingMenu(home, places, place)
+            HeadingMenu(home, places, place, today)
         }
         place != null -> Row(
             Modifier.fillMaxWidth().clickable { home.go(place.id) }.padding(start = 22.dp, end = 20.dp, top = 20.dp, bottom = 6.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically,
@@ -388,7 +364,7 @@ private fun Menu(name: String, choices: List<Choice>) {
 }
 
 @Composable
-private fun PlaceMenu(app: TodoApp, home: Home, places: Places, place: Task) {
+private fun PlaceMenu(home: Home, places: Places, place: Task, today: LocalDate) {
     val id = place.id
     val project = place.kind == Kind.PROJECT
     Menu(place.text, listOfNotNull(
@@ -399,32 +375,16 @@ private fun PlaceMenu(app: TodoApp, home: Home, places: Places, place: Task) {
         Choice(R.string.due_date, R.drawable.ic_flag) { home.sheet = Sheet.Day(listOf(id), due = true) }.takeIf { project && place.open },
         Choice(R.string.move_to_area, R.drawable.ic_area) { home.sheet = Sheet.Move(listOf(id)) }.takeIf { project && place.open && places.sidebar.any { it.task.kind == Kind.AREA } },
         Choice(R.string.rename, R.drawable.ic_edit) { home.sheet = Sheet.Rename(id) },
-        Choice(R.string.move_up, R.drawable.ic_expand, turned = true) { app.edit { it.movePlace(id, -1) } }.takeIf { place.open && places.siblings(place).first().id != id },
-        Choice(R.string.move_down, R.drawable.ic_expand) { app.edit { it.movePlace(id, 1) } }.takeIf { place.open && places.siblings(place).last().id != id },
+        home.step(places, SIDEBAR, id, -1, today)?.let { Choice(R.string.move_up, R.drawable.ic_expand, turned = true, it) },
+        home.step(places, SIDEBAR, id, 1, today)?.let { Choice(R.string.move_down, R.drawable.ic_expand, act = it) },
         Choice(R.string.delete, R.drawable.ic_delete) { home.sheet = Sheet.Delete(listOf(id)) },
     ))
 }
 
 @Composable
-private fun HeadingMenu(home: Home, places: Places, heading: Task) = Menu(heading.text, listOfNotNull(
+private fun HeadingMenu(home: Home, places: Places, heading: Task, today: LocalDate) = Menu(heading.text, listOfNotNull(
     Choice(R.string.rename, R.drawable.ic_edit) { home.sheet = Sheet.Rename(heading.id) },
-    Choice(R.string.move_up, R.drawable.ic_expand, turned = true) { home.edit { it.movePlace(heading.id, -1) } }.takeIf { places.siblings(heading).first().id != heading.id },
-    Choice(R.string.move_down, R.drawable.ic_expand) { home.edit { it.movePlace(heading.id, 1) } }.takeIf { places.siblings(heading).last().id != heading.id },
+    home.step(places, home.view, heading.id, -1, today)?.let { Choice(R.string.move_up, R.drawable.ic_expand, turned = true, it) },
+    home.step(places, home.view, heading.id, 1, today)?.let { Choice(R.string.move_down, R.drawable.ic_expand, act = it) },
     Choice(R.string.delete, R.drawable.ic_delete) { home.sheet = Sheet.Delete(listOf(heading.id)) },
 ))
-
-/** The areas, the projects in the same area, or the headings in the same project, in their order. */
-private fun Places.siblings(place: Task) = when (place.kind) {
-    Kind.HEADING -> headings(parentOf(place)?.id.orEmpty())
-    else -> sidebar.map { it.task }.filter { it.kind == place.kind && parentOf(it) == parentOf(place) }
-}
-
-private fun List<Task>.movePlace(id: String, by: Int): List<Task> {
-    val places = Places(this)
-    val place = places[id] ?: return this
-    val others = places.siblings(place)
-    val to = others.indexOfFirst { it.id == id } + by
-    if (to !in others.indices) return this
-    val rest = others.filter { it.id != id }
-    return move(id, rest.getOrNull(to - 1)?.id, rest.getOrNull(to)?.id, System.currentTimeMillis())
-}

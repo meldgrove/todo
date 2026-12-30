@@ -264,6 +264,68 @@ function moveInFocus(tasks, id, index, today) {
   return tasks.map(function(o) { return keys[o.id] ? Tasks.update([o], o.id, { focusOrder: keys[o.id] })[0] : o })
 }
 
+// ---- rows let go at another place ---------------------------------------------------
+
+// The areas and projects of the sidebar, as a list for the functions below.
+var SIDEBAR = "sidebar"
+
+// Whether a list is in an order made by hand.
+function ordered(tasks, list) {
+  if (VIEWS.indexOf(list) >= 0) return list === "inbox" || list === "focus" || list === "someday"
+  var place = Tasks.findTask(tasks, list)
+  return list === SIDEBAR || (!!place && (place.kind === "area" || place.kind === "project") && place.doneAt === null)
+}
+
+// Whether a row may change places with another one: a task also with a
+// heading, a project also with an area. It is then in the one above it.
+function mayPass(t, other) {
+  return t.kind === other.kind || (t.kind === null && other.kind === "heading") || (t.kind === "project" && other.kind === "area")
+}
+
+// The rows a task, project, area, or heading can be moved among, itself too.
+function rowsAround(tasks, list, t, today) {
+  if (!ordered(tasks, list)) return []
+  var rows = list === SIDEBAR ? places(tasks).map(function(p) { return p.task })
+    : sections(tasks, list, today).reduce(function(out, s) { return out.concat(s.place ? [Tasks.findTask(tasks, s.place)] : [], s.tasks) }, [])
+  return rows.filter(function(r) { return mayPass(t, r) })
+}
+
+// Puts a row where it was let go. shown: the ids of the rows as they were on
+// the screen then, with this one in its new place; what is no id is ignored.
+// The list may have changed since, also on another device: the row goes below
+// the same row, or the next one above that is still there. When that is the
+// one it is below already, it stays. folded: the ids of the areas folded up in
+// the sidebar; below one is after the projects it hides.
+function drop(tasks, list, shown, id, today, now, folded) {
+  var t = Tasks.findTask(tasks, id)
+  var rows = t ? rowsAround(tasks, list, t, today) : []
+  var from = rows.indexOf(t)
+  if (from < 0) return tasks
+  var others = rows.filter(function(r) { return r !== t })
+  var to = 0
+  for (var i = shown.indexOf(id) - 1; i >= 0 && to === 0; i--) to = others.findIndex(function(r) { return r.id === shown[i] }) + 1
+  var was = from
+  while (was > 0 && shown.indexOf(others[was - 1].id) < 0) was--
+  if (to === was) return tasks
+  if (to > 0 && folded && folded.indexOf(others[to - 1].id) >= 0)
+    while (to < others.length && others[to].kind === "project" && shown.indexOf(others[to].id) < 0) to++
+  if (list === "focus") return moveInFocus(tasks, id, to, today)
+  var alike = function(r) { return r && r.kind === t.kind ? r.id : null }
+  var above = others.slice(0, to).filter(function(r) { return r.kind !== t.kind }).pop()
+  var parent = above ? above.id : list === SIDEBAR ? null : VIEWS.indexOf(list) >= 0 ? undefined : list
+  return move(tasks, id, alike(others[to - 1]), alike(others[to]), now, parent)
+}
+
+// The rows to drop it with for one step up (-1) or down (1), or null at the end.
+function stepped(tasks, list, id, delta, today) {
+  var t = Tasks.findTask(tasks, id)
+  var shown = t ? rowsAround(tasks, list, t, today).map(function(r) { return r.id }) : []
+  var from = shown.indexOf(id)
+  if (from < 0 || from + delta < 0 || from + delta >= shown.length) return null
+  shown.splice(from + delta, 0, shown.splice(from, 1)[0])
+  return shown
+}
+
 // Puts a task into an area, a project, or a heading, after what is there, or
 // with null into none. The same for a project and an area.
 function setParent(tasks, id, parent, now) {

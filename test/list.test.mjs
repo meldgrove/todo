@@ -58,8 +58,7 @@ function fakeStore(tasks) {
       const t = T.findTask(store.tasks, id)
       return store.commit(T.editTask(store.tasks, id, text ?? t.text, description ?? t.description))
     },
-    move(id, before, after, parent) { return store.commit(P.move(store.tasks, id, before, after, NOW + 1, parent)) },
-    moveInFocus(id, index) { return store.commit(P.moveInFocus(store.tasks, id, index, TODAY)) },
+    drop(list, shown, id, folded) { return store.commit(P.drop(store.tasks, list, shown, id, TODAY, NOW + 1, folded)) },
     setParent(id, parent) { return store.commit(P.setParent(store.tasks, id, parent, NOW + 1)) },
     finishProject(id) { return store.commit(P.finishProject(store.tasks, id, NOW)) },
     remove(id) { return store.commit(P.remove(store.tasks, id)) }
@@ -87,6 +86,13 @@ function view(surface, tasks = TASKS, list = "focus") {
     if (effects.clearTyped) v.typed = v.description = ""
     if (effects.clearSearch) v.query = ""
     return effects
+  }
+  // Drags a row to this place among the others, and lets go.
+  v.drop = (id, to, list = v.state.list) => {
+    const rows = list === "sidebar" ? L.sidebarPlaces(v.store.tasks, v.state.folded, v.state.list).map((p) => p.task.id) : v.rows().map((r) => r.key)
+    const shown = rows.filter((k) => k !== id)
+    shown.splice(to, 0, id)
+    return v.send({ type: "drop", list, shown, id })
   }
   v.key = (name, from = "title") => v.send({ type: "key", name, from })
   v.choices = (query = "") => plain(L.choices(v.state.chooser, v.state, v.store.tasks, query)).map((c) => "  ".repeat(c.depth) + c.text)
@@ -477,13 +483,6 @@ test("what the list sets follows to another list, what was chosen stays", () => 
   assert.equal(v.typedTask().start, TODAY)
 })
 
-test("a dragged row stays below the same row when the list changed meanwhile", () => {
-  assert.equal(L.dropIndex(["a", "c", "b"], ["a", "b", "c"], "c"), 1)
-  assert.equal(L.dropIndex(["a", "c", "b"], ["x", "a", "b", "c"], "c"), 2)
-  assert.equal(L.dropIndex(["a", "b", "c"], ["a", "c"], "c"), 1)
-  assert.equal(L.dropIndex(["c", "a", "b"], ["a", "b", "c"], "c"), 0)
-})
-
 test("the drop-down adds to Focus and says where a task without a day went; quick add sets nothing", () => {
   const d = view("dropdown")
   assert.equal(d.typedTask().start, TODAY)
@@ -590,35 +589,35 @@ test("a heading moves with its tasks, and Enter asks for its name", () => {
 
 test("Focus, the inbox, and an area have an order made by hand, the other lists do not", () => {
   const v = view("window")
-  v.send({ type: "drop", id: "c", to: 0 })
+  assert.deepEqual(v.drop("c", 0), { reveal: "c" })
   assert.deepEqual(v.shows(), ["c", "a", "b"])
   v.state.selectedId = "c"
   v.key("Alt+Down")
   assert.deepEqual(v.shows(), ["a", "c", "b"])
-  assert.equal(v.send({ type: "drop", id: "c", to: 1 }), null)
+  assert.equal(v.drop("c", 1), null)
 
   // Tasks stay below the projects of an area.
   const h = view("window", PLACES, "home")
-  h.send({ type: "drop", id: "lamp", to: 0 })
+  h.drop("lamp", 0)
   assert.deepEqual(h.shows(), ["Projects:", "attic", "Tasks:", "lamp", "shelf"])
   h.state.selectedId = "attic"
   h.key("Alt+Down")
   assert.deepEqual(h.shows(), ["Projects:", "attic", "Tasks:", "lamp", "shelf"])
 
-  const by = (list, searching = false) => L.orderedBy({ surface: "window", list, searching, query: "" }, PLACES)
-  assert.deepEqual(["inbox", "focus", "upcoming", "anytime", "someday", "done", "trip", "home"].map((l) => by(l)),
-    ["order", "focus", "", "", "order", "", "order", "order"])
-  assert.equal(by("inbox", true), "")
+  const movable = (list, searching = false) => L.movable({ surface: "window", list, searching, query: "" }, PLACES)
+  assert.deepEqual(["inbox", "focus", "upcoming", "anytime", "someday", "done", "trip", "home"].filter((l) => movable(l)),
+    ["inbox", "focus", "someday", "trip", "home"])
+  assert.equal(movable("inbox", true), false)
 })
 
 test("a project dragged in the sidebar goes into the area above it", () => {
   const v = view("window", PLACES)
   const sidebar = () => plain(L.sidebarPlaces(v.store.tasks, v.state.folded, v.state.list)).map((p) => (p.inArea ? "- " : "") + p.task.id)
-  v.send({ type: "dropPlace", id: "trip", to: 2 })
+  v.drop("trip", 2, "sidebar")
   assert.deepEqual(sidebar(), ["home", "- attic", "- trip", "work"])
-  v.send({ type: "dropPlace", id: "attic", to: 3 })
+  v.drop("attic", 3, "sidebar")
   assert.deepEqual(sidebar(), ["home", "- trip", "work", "- attic"])
-  v.send({ type: "dropPlace", id: "trip", to: 0 })
+  v.drop("trip", 0, "sidebar")
   assert.deepEqual([sidebar(), v.find("trip").parent], [["trip", "home", "work", "- attic"], null])
 })
 

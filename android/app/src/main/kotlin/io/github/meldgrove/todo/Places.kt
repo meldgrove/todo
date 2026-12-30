@@ -146,6 +146,13 @@ class Places(val tasks: List<Task>) {
         }
     }
 
+    /** Whether a list is in an order made by hand. */
+    fun ordered(list: String) = when (View.of(list)) {
+        View.INBOX, View.FOCUS, View.SOMEDAY -> true
+        null -> list == SIDEBAR || ids[list]?.let { it.open && (it.kind == Kind.AREA || it.kind == Kind.PROJECT) } == true
+        else -> false
+    }
+
     /** The next seven days, also empty ones, then the months. */
     private fun upcoming(tasks: List<Task>, today: LocalDate): List<Section> {
         val byDay = tasks.groupBy { it.planned!! }
@@ -217,6 +224,52 @@ fun List<Task>.moveInFocus(id: String, index: Int, today: LocalDate): List<Task>
     keys[id] = between(low, next)
     if (!keys.values.all(::isOrder)) return this
     return map { task -> keys[task.id]?.let { task.copy(focusOrder = it) } ?: task }
+}
+
+// ---- rows let go at another place ---------------------------------------------------
+
+/** The areas and projects of the sidebar, as a list for the functions below. */
+const val SIDEBAR = "sidebar"
+
+/** Whether a row may change places with another one: a task also with a heading, a project also with an area. It is then in the one above it. */
+fun mayPass(task: Task, other: Task) =
+    task.kind == other.kind || (task.kind == null && other.kind == Kind.HEADING) || (task.kind == Kind.PROJECT && other.kind == Kind.AREA)
+
+/** The rows a task, project, area, or heading can be moved among, itself too. */
+private fun Places.rowsAround(list: String, task: Task, today: LocalDate): List<Task> {
+    if (!ordered(list)) return emptyList()
+    val rows = if (list == SIDEBAR) sidebar.map { it.task } else sections(list, today).flatMap { listOfNotNull(this[it.place]) + it.tasks }
+    return rows.filter { mayPass(task, it) }
+}
+
+/**
+ * Puts a row where it was let go. shown: the ids of the rows as they were on the screen then, with this one in its new place; what is no id
+ * is ignored. The list may have changed since, also on another device: the row goes below the same row, or the next one above that is still
+ * there. When that is the one it is below already, it stays. folded: the areas folded up in the sidebar; below one is after the projects it hides.
+ */
+fun List<Task>.drop(list: String, shown: List<String>, id: String, today: LocalDate, now: Long, folded: Set<String> = emptySet()): List<Task> {
+    val places = Places(this)
+    val task = places[id] ?: return this
+    val rows = places.rowsAround(list, task, today)
+    val from = rows.indexOf(task)
+    if (from < 0) return this
+    val others = rows - task
+    var to = shown.takeWhile { it != id }.asReversed().firstNotNullOfOrNull { above -> others.indexOfFirst { it.id == above }.takeIf { it >= 0 } }?.plus(1) ?: 0
+    if (to == others.take(from).indexOfLast { it.id in shown } + 1) return this
+    if (others.getOrNull(to - 1)?.id in folded) while (others.getOrNull(to)?.let { it.kind == Kind.PROJECT && it.id !in shown } == true) to++
+    if (list == View.FOCUS.key) return moveInFocus(id, to, today)
+    fun alike(at: Int) = others.getOrNull(at)?.takeIf { it.kind == task.kind }?.id
+    val above = others.take(to).lastOrNull { it.kind != task.kind }
+    val parent = if (above != null) To(above.id) else if (list == SIDEBAR) To(null) else if (View.of(list) != null) null else To(list)
+    return move(id, alike(to - 1), alike(to), now, parent)
+}
+
+/** The rows to drop it with for one step up (-1) or down (1), or null at the end. */
+fun Places.stepped(list: String, id: String, by: Int, today: LocalDate): List<String>? {
+    val rows = rowsAround(list, this[id] ?: return null, today).map { it.id }
+    val to = rows.indexOf(id) + by
+    if (id !in rows || to !in rows.indices) return null
+    return (rows - id).toMutableList().also { it.add(to, id) }
 }
 
 /** Puts a task into an area, a project, or a heading, after what is there, or with null into none. The same for a project and an area. */

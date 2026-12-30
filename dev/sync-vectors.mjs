@@ -259,6 +259,46 @@ function lists() {
   }
 }
 
+// Rows let go at another place, in the lists as they were some steps before:
+// what each changed. After some, another one is deleted.
+function drops() {
+  const pick = random(26)
+  const kinds = [...Array(3).fill("area"), ...Array(7).fill("project"), ...Array(6).fill("heading"), ...Array(24).fill(null)]
+  const start = kinds.map((kind, i) => ({
+    id: `t${i}`, text: `Task ${i}`, description: "", checklist: {}, start: null, due: null, repeat: null, starred: !kind && pick(3) === 0, createdAt: START + pick(20), doneAt: null, kind,
+    parent: kind === "project" && pick(3) ? `t${pick(3)}` : kind === "heading" ? `t${3 + pick(3)}` : !kind && pick(5) ? `t${pick(16)}` : null, order: null, focusOrder: null
+  }))
+  const lists = ["sidebar", "focus", "inbox", "someday", "upcoming", ...start.slice(0, 10).map((t) => t.id)]
+  const rows = (tasks, list) => list === "sidebar" ? Places.places(tasks).map((p) => p.task.id)
+    : Places.sections(tasks, list, TODAY).flatMap((s) => [s.place ?? `title ${s.key}`, ...s.tasks.map((t) => t.id)])
+  const past = [start]
+  const steps = []
+  for (let i = 0; i < 240; i++) {
+    const tasks = past[0]
+    const now = START + 1000 * i
+    const list = lists[pick(2) ? pick(3) : pick(lists.length)]
+    const shown = rows(past[pick(past.length)], list)
+    const movable = shown.filter((key) => Tasks.findTask(tasks, key))
+    if (movable.length === 0) continue
+    const id = movable[pick(movable.length)]
+    shown.splice(shown.indexOf(id), 1)
+    shown.splice(pick(shown.length + 1), 0, id)
+    // A folded area hides its projects.
+    const folded = list === "sidebar" && pick(3) === 0 ? [`t${pick(3)}`] : []
+    const seen = shown.filter((key) => key === id || !folded.includes(Tasks.findTask(tasks, key)?.parent))
+    const next = plain(Places.drop(tasks, list, seen, id, TODAY, now, folded))
+    const was = new Map(tasks.map((t) => [t.id, JSON.stringify(t)]))
+    const removed = pick(8) ? null : `t${3 + pick(37)}`
+    steps.push(plain({
+      list, shown: seen, folded, id, now, changed: next.filter((t) => was.get(t.id) !== JSON.stringify(t)),
+      up: Places.stepped(tasks, list, id, -1, TODAY), down: Places.stepped(tasks, list, id, 1, TODAY), removed
+    }))
+    past.unshift(removed ? plain(Places.remove(next, removed)) : next)
+    past.length = Math.min(past.length, 4)
+  }
+  return { today: TODAY, tasks: start, steps }
+}
+
 // What setting a date or a star does to the others.
 function changes() {
   const out = []
@@ -375,6 +415,7 @@ export function vectors(blobs) {
     records: records.map((record) => ({ record, valid: Sync.isRecord(record) })),
     views: views(),
     lists: lists(),
+    drops: drops(),
     changes: changes(),
     repeats: repeats(),
     checklists: checklists(),

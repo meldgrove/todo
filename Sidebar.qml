@@ -258,8 +258,7 @@ Item {
                 }
                 onReleased: {
                   sidebar.draggedKey = ""
-                  if (sidebar.places.findIndex(function(p) { return p.task.id === place.key }) === place.index
-                      || !sidebar.view.send({ type: "dropPlace", id: place.key, to: place.index })) sidebar.arrange()
+                  if (!sidebar.view.send({ type: "drop", list: Places.SIDEBAR, shown: model.keys(), id: place.key })) sidebar.arrange()
                 }
                 onCanceled: {
                   sidebar.draggedKey = ""
