@@ -3,19 +3,19 @@
 // Task logic without QML dependencies: storage format, operations, sorting,
 // and date helpers. The node tests in test/ load this file directly.
 //
-// Stored file (version 2):
-//   { "version": 2, "tasks": [ { "id", "text", "description", "due", "starred", "createdAt", "doneAt" } ] }
+// Stored file (version 4):
+//   { "version": 4, "tasks": [ { "id", "text", "description", "start", "due", "starred", "createdAt", "doneAt" } ],
+//     "sync": the state of sync (sync.js), once it has been turned on }
 // text is one line. description is plain text over any number of lines, ""
-// when there is none. due is a local calendar day "YYYY-MM-DD" or null;
-// createdAt and doneAt are epoch milliseconds, doneAt null while the task is
-// open. Version 1 is the same without description; it is read and saved as
-// version 2, which older versions refuse instead of dropping descriptions.
-// Version 3 has the state of sync too ("sync", see sync.js). It is only
-// written once sync has been turned on.
+// when there is none. start and due are local calendar days "YYYY-MM-DD" or
+// null; createdAt and doneAt are epoch milliseconds, doneAt null while the
+// task is open. Versions 1 to 3 are the same with fewer fields; they are read
+// and saved as version 4, which older versions refuse instead of dropping
+// what they do not know. For the same reason, a version 4 file with a field
+// this version does not know is refused.
 
-var FORMAT_VERSION = 2
-var SYNC_FORMAT_VERSION = 3
-var READABLE_VERSIONS = [1, 2, 3]
+var FORMAT_VERSION = 4
+var TASK_FIELDS = ["id", "text", "description", "start", "due", "starred", "createdAt", "doneAt"]
 var MAX_TEXT_LENGTH = 1000
 var MAX_DESCRIPTION_LENGTH = 10000
 var MAX_TASKS = 10000
@@ -217,6 +217,15 @@ function weekdayHeaders(firstDayOfWeek) {
   return out
 }
 
+// "from Fri" while a start date is ahead, "since 3 Jan" after it, "" for none.
+function startLabel(start, today) {
+  var info = dueInfo(start, today)
+  if (info.label === "") return ""
+  // Today, Tomorrow, Yesterday; weekdays and months keep their capital.
+  var label = /day$|^Tomorrow$/.test(info.label) ? info.label.toLowerCase() : info.label
+  return (info.state === "overdue" ? "since " : "from ") + label
+}
+
 // ---- storage ----------------------------------------------------------------
 
 // At most max characters of trimmed text, without half an emoji at the cut or
@@ -257,6 +266,7 @@ function normalizeTask(raw) {
     id: id,
     text: text,
     description: cleanDescription(raw.description),
+    start: isDateKey(raw.start) ? raw.start : null,
     due: isDateKey(raw.due) ? raw.due : null,
     starred: raw.starred === true,
     createdAt: finiteOrNull(raw.createdAt) || 0,
@@ -279,14 +289,14 @@ function parseStore(text) {
   if (!data || typeof data !== "object" || Array.isArray(data)) {
     return { ok: false, tasks: [], error: "unexpected content" }
   }
-  if (READABLE_VERSIONS.indexOf(data.version) < 0) {
+  if ([1, 2, 3, 4].indexOf(data.version) < 0) {
     // Errors are reported, so they never quote the file beyond a number.
     var version = typeof data.version === "number" ? " " + data.version : ""
     return { ok: false, tasks: [], error: "unsupported format version" + version }
   }
   if (!Array.isArray(data.tasks)) return { ok: false, tasks: [], error: "tasks is not a list" }
   if (data.tasks.length > MAX_STORED_TASKS) return { ok: false, tasks: [], error: "more than " + MAX_STORED_TASKS + " tasks" }
-  if (data.version === SYNC_FORMAT_VERSION && !data.sync) return { ok: false, tasks: [], error: "no sync state" }
+  if (data.version === 3 && !data.sync) return { ok: false, tasks: [], error: "no sync state" }
   // Saving writes back only what was read, so a task that does not read back
   // exactly would be lost or changed: refuse the whole file instead.
   var tasks = []
@@ -294,20 +304,24 @@ function parseStore(text) {
   for (var i = 0; i < data.tasks.length; i++) {
     var raw = data.tasks[i]
     var task = normalizeTask(raw)
+    if (task && data.version === 4 && !Object.keys(raw).every(function(f) { return TASK_FIELDS.indexOf(f) >= 0 })) {
+      return { ok: false, tasks: [], error: "made by a newer version of To Do" }
+    }
     if (!task || seen[task.id] || !readsBack(raw, task)) {
       return { ok: false, tasks: [], error: "task " + (i + 1) + " is not valid" }
     }
     seen[task.id] = true
     tasks.push(task)
   }
-  return { ok: true, tasks: tasks, sync: data.version === SYNC_FORMAT_VERSION ? data.sync : null, error: "" }
+  return { ok: true, tasks: tasks, sync: data.version >= 3 && data.sync || null, error: "" }
 }
 
 // Whether a stored task is exactly what normalizeTask made of it.
-// description, due, starred, and doneAt may be left out.
+// description, start, due, starred, and doneAt may be left out.
 function readsBack(raw, task) {
   return raw.text === task.text
     && (raw.description === undefined ? "" : raw.description) === task.description
+    && (raw.start === undefined ? null : raw.start) === task.start
     && (raw.due === undefined ? null : raw.due) === task.due
     && (raw.starred === undefined ? false : raw.starred) === task.starred
     && raw.createdAt === task.createdAt
@@ -316,8 +330,9 @@ function readsBack(raw, task) {
 
 // sync: the state of sync, or null while it has never been turned on.
 function serialize(tasks, sync) {
-  return JSON.stringify(sync ? { version: SYNC_FORMAT_VERSION, tasks: tasks, sync: sync }
-                             : { version: FORMAT_VERSION, tasks: tasks }, null, 2) + "\n"
+  var file = { version: FORMAT_VERSION, tasks: tasks }
+  if (sync) file.sync = sync
+  return JSON.stringify(file, null, 2) + "\n"
 }
 
 // ---- operations (each returns a new list) -----------------------------------
@@ -326,17 +341,19 @@ function newId(now, random) {
   return "t" + Math.floor(now).toString(36) + Math.floor(random * 1679616).toString(36)
 }
 
-function addTask(tasks, text, description, due, starred, now, random) {
-  var clean = cleanText(text)
+// draft: the new task's text and, if set, description, start, due, starred.
+function addTask(tasks, draft, now, random) {
+  var clean = cleanText(draft.text)
   if (!clean || tasks.length >= MAX_TASKS) return tasks
   var id = newId(now, random)
   while (tasks.some(function(t) { return t.id === id })) id += "x"
   return [{
     id: id,
     text: clean,
-    description: cleanDescription(description),
-    due: isDateKey(due) ? due : null,
-    starred: starred === true,
+    description: cleanDescription(draft.description),
+    start: isDateKey(draft.start) ? draft.start : null,
+    due: isDateKey(draft.due) ? draft.due : null,
+    starred: draft.starred === true,
     createdAt: Math.floor(now),
     doneAt: null
   }].concat(tasks)
@@ -361,7 +378,7 @@ function setDone(tasks, id, done, now) {
   return update(tasks, id, { doneAt: done ? Math.floor(now) : null })
 }
 
-// A done task keeps its star and due date: the same list.
+// A done task keeps its star and dates: the same list.
 function toggleStar(tasks, id) {
   var task = findTask(tasks, id)
   return task && task.doneAt === null ? update(tasks, id, { starred: !task.starred }) : tasks
@@ -385,6 +402,11 @@ function setDue(tasks, id, due) {
   return task && task.doneAt === null ? update(tasks, id, { due: isDateKey(due) ? due : null }) : tasks
 }
 
+function setStart(tasks, id, start) {
+  var task = findTask(tasks, id)
+  return task && task.doneAt === null ? update(tasks, id, { start: isDateKey(start) ? start : null }) : tasks
+}
+
 function removeTask(tasks, id) {
   return tasks.filter(function(t) { return t.id !== id })
 }
@@ -395,28 +417,38 @@ function clearDone(tasks) {
 
 // ---- views ------------------------------------------------------------------
 
-function byDueThenCreated(a, b) {
-  if (a.due !== b.due) {
-    if (a.due === null) return 1
-    if (b.due === null) return -1
-    return a.due < b.due ? -1 : 1
+// The day a task comes up: when it starts or is due, whichever is first.
+function plannedDay(task) {
+  return task.start !== null && (task.due === null || task.start < task.due) ? task.start : task.due
+}
+
+// By the day a task comes up, all that have by today alike, then by due date.
+function inOrder(today) {
+  var byDay = function(a, b) { return a === b ? 0 : a === null ? 1 : b === null ? -1 : a < b ? -1 : 1 }
+  var next = function(t) {
+    var day = plannedDay(t)
+    return day !== null && day < today ? today : day
   }
-  // The id last, so every device shows the same order.
-  return a.createdAt - b.createdAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+  return function(a, b) {
+    // The id last, so every device shows the same order.
+    return byDay(next(a), next(b)) || byDay(a.due, b.due) || a.createdAt - b.createdAt || byDay(a.id, b.id)
+  }
 }
 
 // Open tasks in sections: Starred first (the priority list), then the rest by
-// due date: Overdue, Today, Tomorrow, Upcoming, No date. Empty sections are left out.
+// the day they come up: Overdue, Today (also what has started), Tomorrow,
+// Upcoming, No date. Empty sections are left out.
 function openSections(tasks, today) {
   var starred = []
   var groups = { overdue: [], today: [], tomorrow: [], upcoming: [], none: [] }
   tasks.forEach(function(t) {
     if (t.doneAt !== null) return
     if (t.starred) { starred.push(t); return }
-    if (t.due === null) { groups.none.push(t); return }
-    var diff = daysBetween(today, t.due)
-    if (diff < 0) groups.overdue.push(t)
-    else if (diff === 0) groups.today.push(t)
+    var day = plannedDay(t)
+    if (day === null) { groups.none.push(t); return }
+    var diff = daysBetween(today, day)
+    if (t.due !== null && t.due < today) groups.overdue.push(t)
+    else if (diff <= 0) groups.today.push(t)
     else if (diff === 1) groups.tomorrow.push(t)
     else groups.upcoming.push(t)
   })
@@ -429,13 +461,13 @@ function openSections(tasks, today) {
     { key: "none", title: "No date", tasks: groups.none }
   ]
   return sections.filter(function(s) {
-    s.tasks.sort(byDueThenCreated)
+    s.tasks.sort(inOrder(today))
     return s.tasks.length > 0
   })
 }
 
-// The Focus list: open tasks that are starred, overdue, or due today, in
-// those sections of openSections.
+// The Focus list: open tasks that are starred, overdue, due today, or have
+// started, in those sections of openSections.
 function focusSections(tasks, today) {
   return openSections(tasks, today).filter(function(s) {
     return s.key === "starred" || s.key === "overdue" || s.key === "today"
@@ -444,7 +476,9 @@ function focusSections(tasks, today) {
 
 // Whether a task is in the Focus list.
 function inFocus(task, today) {
-  return !!task && task.doneAt === null && (task.starred || (task.due !== null && task.due <= today))
+  if (!task || task.doneAt !== null) return false
+  var day = plannedDay(task)
+  return task.starred || (day !== null && day <= today)
 }
 
 function countFocus(tasks, today) {

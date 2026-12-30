@@ -61,9 +61,10 @@ export class Files {
   read() {
     const file = Tasks.parseStore(readOr(this.tasksFile, ""))
     if (!file.ok) throw new Error(`Can't read ${this.tasksFile} (${file.error}).`)
-    const sync = file.sync ? Sync.readState(file.sync, file.tasks) : null
-    if (file.sync && !sync) throw new Error(`Can't read ${this.tasksFile} (sync state is not valid).`)
-    return { tasks: file.tasks, sync }
+    if (!file.sync) return { tasks: file.tasks, sync: null }
+    const state = Sync.readState(file.sync, file.tasks)
+    if (!state) throw new Error(`Can't read ${this.tasksFile} (sync state is not valid).`)
+    return state
   }
 
   // change({ tasks, sync }) returns the new { tasks, sync }, or the same to

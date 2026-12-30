@@ -24,7 +24,7 @@ const NOW = new Date(2026, 10, 14, 9, 30).getTime() // Sat 14 Nov 2026, 09:30
 const TODAY = "2026-11-14"
 
 function task(over) {
-  return { id: "a", text: "Task", description: "", due: null, starred: false, createdAt: 1, doneAt: null, ...over }
+  return { id: "a", text: "Task", description: "", start: null, due: null, starred: false, createdAt: 1, doneAt: null, ...over }
 }
 
 // To do shows a (Starred), b (Today), c (Upcoming); Focus a and b; Done d.
@@ -44,11 +44,12 @@ function fakeStore(tasks) {
       store.tasks = next
       return true
     },
-    add(text, description, due, starred) {
-      return store.commit(T.addTask(store.tasks, text, description, due, starred, NOW, 0.5)) ? store.tasks[0].id : ""
+    add(draft) {
+      return store.commit(T.addTask(store.tasks, draft, NOW, 0.5)) ? store.tasks[0].id : ""
     },
     setDone(id, done) { return store.commit(T.setDone(store.tasks, id, done, NOW)) },
     toggleStar(id) { return store.commit(T.toggleStar(store.tasks, id)) },
+    setStart(id, start) { return store.commit(T.setStart(store.tasks, id, start)) },
     setDue(id, due) { return store.commit(T.setDue(store.tasks, id, due)) }
   }
   return store
@@ -126,16 +127,16 @@ test("Ctrl+D picks the selected task's due date, else the typed task's", () => {
   const v = view("window")
   v.key("Down")
   v.key("Down")
-  assert.deepEqual(v.key("Ctrl+D"), { hideTask: true, focus: "new", picker: { target: "b", current: TODAY } })
+  assert.deepEqual(v.key("Ctrl+D"), { hideTask: true, focus: "new", picker: { target: "b", field: "due", current: TODAY } })
   // The task may move to another section; it stays in view.
-  assert.deepEqual(v.send({ type: "picked", due: "2026-11-20" }), { reveal: "b" })
+  assert.deepEqual(v.send({ type: "picked", date: "2026-11-20" }), { reveal: "b" })
   assert.equal(v.find("b").due, "2026-11-20")
 
   v.send({ type: "typed" })
-  assert.deepEqual(v.key("Ctrl+D").picker, { target: "", current: "" })
-  assert.deepEqual(v.send({ type: "picked", due: "2026-11-30" }), {})
+  assert.deepEqual(v.key("Ctrl+D").picker, { target: "", field: "due", current: "" })
+  assert.deepEqual(v.send({ type: "picked", date: "2026-11-30" }), {})
   assert.equal(v.state.newDue, "2026-11-30")
-  assert.deepEqual(v.key("Ctrl+D").picker, { target: "", current: "2026-11-30" })
+  assert.deepEqual(v.key("Ctrl+D").picker, { target: "", field: "due", current: "2026-11-30" })
 })
 
 test("a done task keeps its due date and star", () => {
@@ -144,7 +145,7 @@ test("a done task keeps its due date and star", () => {
   v.key("Down")
   assert.equal(v.state.selectedId, "d")
   assert.deepEqual(v.key("Ctrl+D"), { hideTask: true, focus: "new" })
-  assert.deepEqual(v.send({ type: "pickDue", id: "d" }), {})
+  assert.deepEqual(v.send({ type: "pickDate", field: "due", id: "d" }), {})
   assert.deepEqual(v.key("Ctrl+F"), { hideTask: true, focus: "new" })
   assert.equal(v.find("d").starred, true)
 })
@@ -256,6 +257,21 @@ test("Ctrl+Enter finishes an opened task, but in the typed task's description it
   assert.equal(v.find("a").doneAt, NOW)
 })
 
+test("Ctrl+S picks the start date, as Ctrl+D the due date", () => {
+  const v = view("window")
+  assert.deepEqual(v.key("Ctrl+S").picker, { target: "", field: "start", current: "" })
+  v.send({ type: "picked", date: "2026-12-01" })
+  assert.deepEqual(v.key("Ctrl+D").picker, { target: "", field: "due", current: "" })
+  v.typed = "Tax return"
+  v.send({ type: "submit" })
+  const id = v.store.tasks[0].id
+  assert.deepEqual([v.find(id).start, v.find(id).due, v.state.newStart], ["2026-12-01", null, ""])
+
+  v.send({ type: "pickDate", field: "start", id })
+  v.send({ type: "picked", date: "" })
+  assert.equal(v.find(id).start, null)
+})
+
 test("quick add is only the field: Ctrl+D, Ctrl+F, and Esc act on the typed task", () => {
   // The drop-down and quick add are one view; a task selected in the
   // drop-down is not selected in quick add.
@@ -274,7 +290,7 @@ test("quick add is only the field: Ctrl+D, Ctrl+F, and Esc act on the typed task
 test("adding the typed task saves its description, due date, and star, then empties it", () => {
   const v = view("window")
   v.key("Ctrl+D")
-  v.send({ type: "picked", due: "2026-12-24" })
+  v.send({ type: "picked", date: "2026-12-24" })
   v.key("Ctrl+F")
   v.send({ type: "describe" })
   v.typed = "Buy presents"

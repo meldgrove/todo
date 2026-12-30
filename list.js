@@ -15,9 +15,11 @@
 //   selectedId      the selected task, "" when none
 //   shortcutsShown  the keyboard shortcuts box is open
 //   describing      the typed task's description field is open
-//   newDue          the typed task's due date, "" for none
+//   newStart        the typed task's start date, "" for none
+//   newDue          its due date, "" for none
 //   newStarred      whether the typed task is starred
 //   pickerTarget    what the date picker sets: "" the typed task, else a task id
+//   pickerField     and which date of it: "start" or "due"
 //
 // step(state, event, ctx) returns { state, effects }, or null when the event
 // does nothing (a key that is no shortcut then goes on to the field).
@@ -28,11 +30,12 @@
 //   typed        the title field's text
 //   description  the typed task's description
 //   taskOpen     a task opened from the list is shown instead of the list
-//   store        TaskStore: tasks, today, add, setDone, toggleStar, setDue
+//   store        TaskStore: tasks, today, add, setDone, toggleStar, setStart,
+//                setDue
 //
 // Events: { type: ... }
-//   key           name ("Escape", "Enter", "Up", "Down", "Ctrl+D", "Ctrl+F",
-//                 "Ctrl+Enter", "Alt+1" to "Alt+3", "Ctrl+?"), from: "title" (the title
+//   key           name ("Escape", "Enter", "Up", "Down", "Ctrl+S", "Ctrl+D",
+//                 "Ctrl+F", "Ctrl+Enter", "Alt+1" to "Alt+3", "Ctrl+?"), from: "title" (the title
 //                 field, before it handles the key), "description" (the typed
 //                 task's description, likewise), or "other" (anything else,
 //                 also what the title field passes on)
@@ -44,8 +47,9 @@
 //   tab           tab: a tab button
 //   shortcuts     the keyboard shortcuts button
 //   open          id: a click on a task's row
-//   pickDue       id: a due date button ("" the typed task's)
-//   picked        due: the date picker's choice
+//   pickDate      field: "start" or "due", id: that date's button ("" the
+//                 typed task's)
+//   picked        date: the date picker's choice
 //   back          back to the list, ready to type a task
 //   taskClosed    the opened task closed (deleted elsewhere, or Back)
 //
@@ -55,7 +59,7 @@
 //                 the title field), "title", "description", or "shortcuts"
 //   clearTyped    empty the typed task's title and description
 //   scrollTop     show the top of the list
-//   picker        { target, current }: open the date picker
+//   picker        { target, field, current }: open the date picker
 //   openTask      id: open this task
 //   reveal        id: scroll to this task once the rows show it
 //   close         nothing to go back from: the view asks to close
@@ -67,9 +71,11 @@ function initial(surface) {
     selectedId: "",
     shortcutsShown: false,
     describing: false,
+    newStart: "",
     newDue: "",
     newStarred: false,
-    pickerTarget: ""
+    pickerTarget: "",
+    pickerField: "due"
   }
 }
 
@@ -117,10 +123,10 @@ function handle(r, event, ctx) {
   case "open":
     open(r, event.id)
     return true
-  case "pickDue":
-    pickDue(r, event.id, ctx)
+  case "pickDate":
+    pickDate(r, event.field, event.id, ctx)
     return true
-  case "picked": return picked(r, event.due, ctx)
+  case "picked": return picked(r, event.date, ctx)
   case "back":
     back(r)
     return true
@@ -142,9 +148,9 @@ function key(r, event, ctx) {
     else r.effects.close = true
     return true
   }
-  if (name === "Ctrl+D") {
+  if (name === "Ctrl+S" || name === "Ctrl+D") {
     back(r)
-    pickDue(r, selected ? selected.id : "", ctx)
+    pickDate(r, name === "Ctrl+S" ? "start" : "due", selected ? selected.id : "", ctx)
     return true
   }
   if (name === "Ctrl+F") {
@@ -243,26 +249,31 @@ function move(r, delta, selected, ctx) {
 }
 
 // The date picker for a task, or for the typed task (id ""). A done task
-// keeps its date, so the picker does not open for it.
-function pickDue(r, id, ctx) {
+// keeps its dates, so the picker does not open for it.
+function pickDate(r, field, id, ctx) {
   r.state.shortcutsShown = false
   if (id === "") {
     r.state.pickerTarget = ""
-    r.effects.picker = { target: "", current: r.state.newDue }
+    r.state.pickerField = field
+    r.effects.picker = { target: "", field: field, current: field === "start" ? r.state.newStart : r.state.newDue }
     return
   }
   var task = Tasks.findTask(ctx.store.tasks, id)
   if (!task || task.doneAt !== null) return
   r.state.pickerTarget = id
-  r.effects.picker = { target: id, current: task.due || "" }
+  r.state.pickerField = field
+  r.effects.picker = { target: id, field: field, current: task[field] || "" }
 }
 
-function picked(r, due, ctx) {
+function picked(r, date, ctx) {
   var target = r.state.pickerTarget
+  var start = r.state.pickerField === "start"
   if (target === "") {
-    r.state.newDue = due
+    if (start) r.state.newStart = date
+    else r.state.newDue = date
   } else {
-    ctx.store.setDue(target, due)
+    if (start) ctx.store.setStart(target, date)
+    else ctx.store.setDue(target, date)
     // The task may move to another section; keep the selection in view.
     if (target === r.state.selectedId) r.effects.reveal = target
   }
@@ -272,9 +283,10 @@ function picked(r, due, ctx) {
 function submit(r, ctx) {
   var s = r.state
   if (ctx.typed.trim() === "") return false
-  var id = ctx.store.add(ctx.typed, ctx.description, s.newDue, s.newStarred)
+  var id = ctx.store.add({ text: ctx.typed, description: ctx.description, start: s.newStart, due: s.newDue, starred: s.newStarred })
   if (id === "") return false
   s.describing = false
+  s.newStart = ""
   s.newDue = ""
   s.newStarred = false
   r.effects.focus = "title"

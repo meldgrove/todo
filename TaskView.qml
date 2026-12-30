@@ -24,7 +24,7 @@ FocusScope {
   readonly property bool inWindow: surface === "window"
   readonly property bool quickAdd: surface === "add"
   // The list rules' state (list.js): tab, selectedId, shortcutsShown,
-  // describing, newDue, newStarred, pickerTarget.
+  // describing, newStart, newDue, newStarred, pickerTarget, pickerField.
   property var ui: List.initial("window")
   // Where the date picker may open. Unset, it is the whole window.
   property Item popupBounds: null
@@ -120,6 +120,7 @@ FocusScope {
     var key = event.key
     if (key === Qt.Key_Escape) return "Escape"
     if (mods & Qt.ControlModifier) {
+      if (key === Qt.Key_S) return "Ctrl+S"
       if (key === Qt.Key_D) return "Ctrl+D"
       if (key === Qt.Key_F) return "Ctrl+F"
       if (key === Qt.Key_Return || key === Qt.Key_Enter) return "Ctrl+Enter"
@@ -160,10 +161,11 @@ FocusScope {
       flick.contentY = Math.max(0, Math.min(maxY, child.y + child.height - flick.height + Style.spacing.lg))
   }
 
-  // request: { target, current } from list.js.
+  // request: { target, field, current } from list.js.
   function openPicker(request, anchor) {
     picker.today = store.today
-    picker.anchorItem = anchor || rowItemFor(request.target) || newDueButton
+    picker.purpose = request.field === "start" ? "Start" : "Due"
+    picker.anchorItem = anchor || rowItemFor(request.target) || (request.field === "start" ? newStartButton : newDueButton)
     picker.openFor(request.current)
   }
 
@@ -197,8 +199,8 @@ FocusScope {
         foreground: view.foreground
         fontFamily: view.fontFamily
         tooltipText: view.inWindow
-          ? "Starred, overdue, and due today (Alt+1)"
-          : "Starred, overdue, and due today. All tasks are in the window (Super+Shift+Alt+T)."
+          ? "Starred, overdue, due today, and started (Alt+1)"
+          : "Starred, overdue, due today, and started. All tasks are in the window (Super+Shift+Alt+T)."
         onClicked: view.send({ type: "tab", tab: "focus" })
       }
       Ui.Button {
@@ -303,6 +305,17 @@ FocusScope {
         onClicked: view.send({ type: "starNew" })
       }
       Ui.Button {
+        id: newStartButton
+        iconText: "\uf251"
+        text: view.ui.newStart ? Tasks.startLabel(view.ui.newStart, view.store.today) : ""
+        bordered: true
+        selected: view.ui.newStart !== ""
+        foreground: view.foreground
+        fontFamily: view.fontFamily
+        tooltipText: "Start date (Ctrl+S): not in Focus before"
+        onClicked: view.send({ type: "pickDate", field: "start", id: "" }, newStartButton)
+      }
+      Ui.Button {
         id: newDueButton
         iconText: ""
         text: view.ui.newDue ? Tasks.dueInfo(view.ui.newDue, view.store.today).label : "Due"
@@ -311,7 +324,7 @@ FocusScope {
         foreground: view.foreground
         fontFamily: view.fontFamily
         tooltipText: "Due date (Ctrl+D)"
-        onClicked: view.send({ type: "pickDue", id: "" }, newDueButton)
+        onClicked: view.send({ type: "pickDate", field: "due", id: "" }, newDueButton)
       }
       Ui.Button {
         iconText: ""
@@ -409,7 +422,7 @@ FocusScope {
         wrapMode: Text.Wrap
         visible: view.rows.length === 0 && !!view.store && view.store.ready
         textFormat: Text.PlainText
-        text: view.ui.tab === "focus" ? "Nothing starred or due."
+        text: view.ui.tab === "focus" ? "Nothing starred, due, or started."
           : view.ui.tab === "open" ? "Nothing to do." : "Nothing done yet."
         color: view.dim
         font.family: view.fontFamily
@@ -474,6 +487,8 @@ FocusScope {
       readonly property var task: row ? row.task : null
       readonly property bool done: !!task && task.doneAt !== null
       readonly property var due: task ? Tasks.dueInfo(task.due, view.store.today) : ({ label: "", state: "" })
+      // Once a task has started, only its due date matters.
+      readonly property string startsLater: task && task.start > view.store.today ? Tasks.startLabel(task.start, view.store.today) : ""
       readonly property bool isSelected: !!task && task.id === view.ui.selectedId
 
       height: Math.max(Style.space(38), content.implicitHeight + Style.spacing.md * 2)
@@ -554,6 +569,30 @@ FocusScope {
           }
         }
 
+        // Start date while it is ahead: click to change. Open tasks without
+        // one show the hourglass on hover.
+        Text {
+          id: startChip
+          Layout.alignment: Qt.AlignVCenter
+          visible: !rowItem.done && (rowItem.startsLater !== "" || hover.hovered)
+          textFormat: Text.PlainText
+          // In line with the due dates.
+          rightPadding: Style.spacing.md
+          text: "\uf251" + (rowItem.startsLater !== "" ? " " + rowItem.startsLater : "")
+          color: startMouse.containsMouse ? view.foreground : view.dim
+          font.family: view.fontFamily
+          font.pixelSize: Style.font.caption
+
+          MouseArea {
+            id: startMouse
+            anchors.fill: parent
+            anchors.margins: -Style.spacing.sm
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: view.send({ type: "pickDate", field: "start", id: rowItem.task.id }, startChip)
+          }
+        }
+
         // Due date: click to change. Open tasks without a date show the
         // calendar icon on hover.
         Rectangle {
@@ -583,7 +622,7 @@ FocusScope {
             enabled: !rowItem.done
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
-            onClicked: view.send({ type: "pickDue", id: rowItem.task.id }, dueChip)
+            onClicked: view.send({ type: "pickDate", field: "due", id: rowItem.task.id }, dueChip)
           }
         }
 
@@ -643,6 +682,9 @@ FocusScope {
     fontFamily: view.fontFamily
     shortcutTarget: view
     onBackRequested: view.focusInput()
+    onDateRequested: function(field, anchor) {
+      view.send({ type: "pickDate", field: field, id: detail.taskId }, anchor)
+    }
   }
 
   Shortcuts {
@@ -683,9 +725,10 @@ FocusScope {
     border: view.border
     hoverFill: view.hoverFill
     fontFamily: view.fontFamily
-    onPicked: function(due) {
-      view.send({ type: "picked", due: due })
+    onPicked: function(date) {
+      view.send({ type: "picked", date: date })
     }
-    onClosed: view.focusInput()
+    // An opened task stays open.
+    onClosed: view.taskOpen ? detail.focusDescription() : view.focusInput()
   }
 }

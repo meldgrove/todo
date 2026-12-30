@@ -34,6 +34,13 @@ fun rememberToday(): LocalDate {
     return today
 }
 
+/** "from Fri", or "since 3 Jan" once it has started. */
+@Composable
+fun startLabel(day: LocalDate, today: LocalDate) = stringResource(
+    if (day < today) R.string.since_day else R.string.from_day,
+    dayLabel(day, today).let { if (day in today.minusDays(1)..today.plusDays(1)) it.lowercase(LocalLocale.current.platformLocale) else it },
+)
+
 /** "Today", "Fri", "19 Jan", or with the year if it is another one. */
 @Composable
 fun dayLabel(day: LocalDate, today: LocalDate): String {

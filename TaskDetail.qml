@@ -6,8 +6,8 @@ import qs.Commons as Commons
 import qs.Ui as Ui
 import "tasks.js" as Tasks
 
-// One task opened from the list: its title and its plain-text description,
-// both edited in place. Changes save shortly after typing stops and when a
+// One task opened from the list: its dates, and its title and plain-text
+// description, both edited in place. Changes save shortly after typing stops and when a
 // field loses focus. An emptied title is not saved; it comes back on leaving
 // the field.
 FocusScope {
@@ -38,6 +38,8 @@ FocusScope {
   property Item shortcutTarget: null
 
   signal backRequested()
+  // field: "start" or "due". anchor: the button the date picker hangs from.
+  signal dateRequested(string field, Item anchor)
 
   implicitHeight: layout.implicitHeight
 
@@ -50,6 +52,10 @@ FocusScope {
     descriptionField.text = task ? task.description : ""
     remember()
     descriptionField.cursorPosition = 0
+    descriptionField.forceActiveFocus()
+  }
+
+  function focusDescription() {
     descriptionField.forceActiveFocus()
   }
 
@@ -140,6 +146,26 @@ FocusScope {
         onClicked: detail.backRequested()
       }
       Item { Layout.fillWidth: true }
+      Ui.Button {
+        id: startButton
+        iconText: "\uf251"
+        text: detail.task && detail.task.start ? Tasks.startLabel(detail.task.start, detail.store.today) : "Start"
+        bordered: true
+        enabled: !detail.done
+        foreground: detail.done ? detail.dim : detail.foreground
+        fontFamily: detail.fontFamily
+        onClicked: detail.dateRequested("start", startButton)
+      }
+      Ui.Button {
+        id: dueButton
+        iconText: "\uf073"
+        text: detail.task && detail.task.due ? Tasks.dueInfo(detail.task.due, detail.store.today).label : "Due"
+        bordered: true
+        enabled: !detail.done
+        foreground: detail.done ? detail.dim : detail.foreground
+        fontFamily: detail.fontFamily
+        onClicked: detail.dateRequested("due", dueButton)
+      }
     }
 
     // The title is one line: Enter and Tab go on to the description.

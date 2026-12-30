@@ -8,14 +8,16 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
 
-// The tasks file, the same format as on Omarchy (tasks.js): version 2, or
-// version 3 with the state of sync.
+// The tasks file, the same format as on Omarchy (tasks.js): version 4, with
+// the state of sync once it has been turned on.
 
 class UnreadableFile(message: String) : Exception(message)
 
 fun writeTasks(list: TaskList): String = buildJsonObject {
-    put("version", JsonPrimitive(if (list.sync == null) 2 else 3))
+    put("version", JsonPrimitive(4))
     put("tasks", JsonArray(list.tasks.map(::taskJson)))
     list.sync?.let { put("sync", syncJson(it)) }
 }.toString()
@@ -29,27 +31,32 @@ fun readTasks(text: String): TaskList {
         throw UnreadableFile("not valid JSON")
     }
     val file = json as? JsonObject ?: throw UnreadableFile("unexpected content")
-    val version = file["version"].long()
-    if (version !in 1L..3L) throw UnreadableFile("unsupported format version")
+    val version = file["version"].long() ?: 0
+    if (version !in 1L..4L) throw UnreadableFile("unsupported format version")
     val tasks = (file["tasks"] as? JsonArray ?: throw UnreadableFile("tasks is not a list")).mapIndexed { i, task ->
         readTask(task) ?: throw UnreadableFile("task ${i + 1} is not valid")
     }
     if (tasks.distinctBy { it.id }.size != tasks.size) throw UnreadableFile("a task is there twice")
-    val sync = if (version == 3L) readSync(file["sync"], tasks) ?: throw UnreadableFile("sync state is not valid") else null
-    return TaskList(tasks, sync)
+    // Saving would drop what a newer version added.
+    if (version == 4L && !file["tasks"]!!.jsonArray.all { taskFields.containsAll(it.jsonObject.keys) }) throw UnreadableFile("made by a newer version of To Do")
+    if (version < 3 || (version == 4L && (file["sync"] ?: JsonNull) == JsonNull)) return TaskList(tasks, null)
+    return readSync(file["sync"], tasks) ?: throw UnreadableFile("sync state is not valid")
 }
+
+private val taskFields = setOf("id", "createdAt") + fieldNames
 
 internal fun taskJson(task: Task) = buildJsonObject {
     put("id", JsonPrimitive(task.id))
     put("text", JsonPrimitive(task.text))
     put("description", JsonPrimitive(task.description))
+    put("start", JsonPrimitive(task.start))
     put("due", JsonPrimitive(task.due))
     put("starred", JsonPrimitive(task.starred))
     put("createdAt", JsonPrimitive(task.createdAt))
     put("doneAt", JsonPrimitive(task.doneAt))
 }
 
-private val defaults = mapOf("description" to JsonPrimitive(""), "due" to JsonNull, "starred" to JsonPrimitive(false), "doneAt" to JsonNull)
+private val defaults = mapOf("description" to JsonPrimitive(""), "start" to JsonNull, "due" to JsonNull, "starred" to JsonPrimitive(false), "doneAt" to JsonNull)
 
 internal fun readTask(json: JsonElement): Task? {
     if (json !is JsonObject) return null
@@ -71,7 +78,7 @@ internal fun syncJson(sync: SyncState) = buildJsonObject {
     put("pending", JsonObject(sync.pending.associateWith { JsonPrimitive(true) }))
 }
 
-internal fun readSync(json: JsonElement?, tasks: List<Task>): SyncState? {
+internal fun readSync(json: JsonElement?, tasks: List<Task>): TaskList? {
     fun map(name: String) = (json as? JsonObject)?.get(name) as? JsonObject
     val stamps = map("stamps") ?: return null
     val state = SyncState(
@@ -85,5 +92,5 @@ internal fun readSync(json: JsonElement?, tasks: List<Task>): SyncState? {
         seen = (map("seen") ?: return null).mapValues { it.value.long() ?: return null },
         pending = (map("pending") ?: return null).keys,
     )
-    return state.takeIf { tasks.all { task -> state.stamps[task.id]?.keys?.containsAll(fieldNames) == true } }
+    return withAddedFields(tasks, state)
 }

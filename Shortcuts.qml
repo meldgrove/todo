@@ -32,11 +32,12 @@ FocusScope {
       { keys: ["Ctrl+Enter"], text: "Add the task from its description" },
       { keys: ["", ""], text: "Select a task in the list" },
       { keys: ["Enter"], text: "Open the selected task (nothing typed)" },
+      { keys: ["Ctrl+S"], text: "Start date of the selected or typed task" },
       { keys: ["Ctrl+D"], text: "Due date of the selected or typed task" },
       { keys: ["Ctrl+F"], text: "Star or unstar the selected or typed task" },
       { keys: ["Ctrl+Enter"], text: "Finish the selected task" }
     ].concat(inWindow ? [
-      { keys: ["Alt+1"], text: "Focus: starred, overdue, and due today" },
+      { keys: ["Alt+1"], text: "Focus: starred, due, and started" },
       { keys: ["Alt+2"], text: "To do" },
       { keys: ["Alt+3"], text: "Done" }
     ] : []).concat([
