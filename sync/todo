@@ -13,8 +13,9 @@ import * as Hub from "./hub.mjs"
 const USAGE = `Usage: todo COMMAND
 
   list [--focus | --done | --all] [--json]
-  add TITLE [--note TEXT] [--due YYYY-MM-DD | today | tomorrow] [--star]
+  add TITLE [--note TEXT] [--due DATE] [--star]
   edit ID [--title TEXT] [--note TEXT] [--due DATE | none] [--star | --no-star]
+                          DATE: like 2027-01-15, "15 jan", fri, tomorrow, or "in 3 days"
   done ID...    undo ID...    delete ID...
                           ID: as list shows it, or its first letters
 
@@ -38,8 +39,8 @@ const files = new Files(process.env.TODO_DIRECTORY || undefined)
 const today = () => Tasks.dateKey(new Date())
 
 function dueDate(text) {
-  const key = text === "today" ? today() : text === "tomorrow" ? Tasks.addDays(today(), 1) : text === "none" ? null : text
-  if (key !== null && !Tasks.isDateKey(key)) throw new UsageError(`Not a date: ${text}`)
+  const key = text === "none" ? null : Tasks.parseDate(text, today())
+  if (key === null && text !== "none") throw new UsageError(`Not a date: ${text}`)
   return key
 }
 

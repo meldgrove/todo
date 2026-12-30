@@ -291,3 +291,21 @@ test("done tasks are grouped by completion day, newest first", () => {
   assert.equal(T.countDone(tasks), 4)
   assert.equal(T.timeOfDay(new Date(2026, 10, 14, 7, 5).getTime()), "07:05")
 })
+
+test("typed dates, in English and German", () => {
+  // Sat 14 Nov 2026.
+  const cases = {
+    "today": TODAY, "Heute": TODAY, "tom": "2026-11-15", "morgen": "2026-11-15", "Übermorgen": "2026-11-16",
+    "fri": "2026-11-20", "Fr": "2026-11-20", "Freitag": "2026-11-20", "do.": "2026-11-19", "tu": "2026-11-17", "Di": "2026-11-17",
+    "sat": "2026-11-21", "so": "2026-11-15", "next mon": "2026-11-16", "nächsten Montag": "2026-11-16",
+    "in 3 days": "2026-11-17", "3d": "2026-11-17", "in 3 Tagen": "2026-11-17", "2w": "2026-11-28", "in einer Woche": "2026-11-21",
+    "next week": "2026-11-21", "nächste Woche": "2026-11-21", "in a month": "2026-12-14", "3 Monate": "2027-02-14", "1 year": "2027-11-14",
+    "15 jan": "2027-01-15", "15jan": "2027-01-15", "Jan 15": "2027-01-15", "january 15th, 2028": "2028-01-15", "15. Januar": "2027-01-15", "1 märz": "2027-03-01",
+    "15 dec": "2026-12-15", "15. Dez.": "2026-12-15", "14 nov": TODAY, "13 nov": "2027-11-13", "3 okt 28": "2028-10-03",
+    "15.1.": "2027-01-15", "15.1": "2027-01-15", "15.01.2027": "2027-01-15", "1.2.27": "2027-02-01", "24. 12.": "2026-12-24",
+    "29 feb": "2028-02-29", "29.2.27": null, "31 apr": null,
+    "15th": "2026-11-15", "13.": "2026-12-13", "31.": "2026-12-31", "2027-1-5": "2027-01-05",
+    "": null, " ": null, "f": null, "m": null, "15": null, "to": null, "jan": null, "33.": null, "friday lunch": null, "1/2": null, "0 jan": null
+  }
+  for (const [text, expected] of Object.entries(cases)) assert.equal(T.parseDate(text, TODAY), expected, text)
+})

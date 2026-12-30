@@ -88,6 +88,79 @@ function nextWeekday(today, weekday) {
   return addDays(today, delta === 0 ? 7 : delta)
 }
 
+// A word means a name when it is the start of it: "fri" and "Freitag", "jan"
+// and "Januar". Sunday is first, so "so" is Sonntag, not Sonnabend.
+var WEEKDAY_NAMES = [["sunday", "sonntag"], ["monday", "montag"], ["tuesday", "dienstag"], ["wednesday", "mittwoch"],
+  ["thursday", "donnerstag"], ["friday", "freitag"], ["saturday", "samstag", "sonnabend"]]
+var MONTH_NAMES = [["january", "januar"], ["february", "februar"], ["march", "märz", "maerz", "mrz"], ["april"], ["may", "mai"],
+  ["june", "juni"], ["july", "juli"], ["august"], ["september"], ["october", "oktober"], ["november"], ["december", "dezember"]]
+var DAY_NAMES = [["today", "heute"], ["tomorrow", "morgen"], ["übermorgen", "uebermorgen"]]
+
+// The number of the names word starts, or -1.
+function named(names, word, least) {
+  if (word.length < least) return -1
+  for (var i = 0; i < names.length; i++)
+    if (names[i].some(function(name) { return name.indexOf(word) === 0 })) return i
+  return -1
+}
+
+// The day a typed date means, in English or German, or null: "tomorrow",
+// "fri", "next week", "in 3 days", "2w", "15 jan", "jan 15 2028", "15.1.",
+// "15th", or "2028-01-15". Without a year or month, it is the next such day,
+// which may be today; a weekday is always after today.
+function parseDate(text, today) {
+  var t = text.toLowerCase().replace(/[\s,]+/g, " ").trim()
+  var m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(t)
+  if (m) return dayOf(Number(m[1]), Number(m[2]), Number(m[3]))
+  m = /^(\d{1,2})\. ?(\d{1,2})(?:\.? ?(\d{4}|\d{2}))?\.?$/.exec(t)
+  if (m) return nextDay(Number(m[1]), Number(m[2]), m[3], today)
+  m = /^(\d{1,2})(?:\.|st|nd|rd|th)? ?([a-zä]+)\.?(?: (\d{4}|\d{2}))?$/.exec(t)
+  var month = m ? named(MONTH_NAMES, m[2], 3) : -1
+  if (month >= 0) return nextDay(Number(m[1]), month + 1, m[3], today)
+  m = /^([a-zä]+)\.? (\d{1,2})(?:\.|st|nd|rd|th)?(?: (\d{4}))?$/.exec(t)
+  month = m ? named(MONTH_NAMES, m[1], 3) : -1
+  if (month >= 0) return nextDay(Number(m[2]), month + 1, m[3], today)
+  m = /^(\d{1,2})(?:\.|st|nd|rd|th)$/.exec(t)
+  if (m) return nextDayOfMonth(Number(m[1]), today)
+  m = /^(?:in )?(\d{1,3}|an?|one|ein(?:e[mnr]?)?) ?(?:(d|days?|t|tage?n?)|(w|wks?|weeks?|wochen?)|(m|mon|months?|monate?n?)|(y|years?|j|jahre?n?))$/.exec(t)
+  if (m) {
+    var n = /^\d/.test(m[1]) ? Number(m[1]) : 1
+    return m[2] ? addDays(today, n) : m[3] ? addDays(today, 7 * n) : addMonths(today, m[4] ? n : 12 * n)
+  }
+  t = t.replace(/^(next|nächste[nrs]?|naechste[nrs]?|kommende[nrs]?) /, "")
+  if (t === "week" || t === "woche") return addDays(today, 7)
+  if (t === "month" || t === "monat") return addMonths(today, 1)
+  var days = named(DAY_NAMES, t, 3)
+  if (days >= 0) return addDays(today, days)
+  var weekday = named(WEEKDAY_NAMES, t.replace(/\.$/, ""), 2)
+  return weekday < 0 ? null : nextWeekday(today, weekday)
+}
+
+function dayOf(year, month, day) {
+  var key = year + "-" + pad2(month) + "-" + pad2(day)
+  return isDateKey(key) ? key : null
+}
+
+// year: as typed, two digits mean 20xx. Without one, the next such day.
+function nextDay(day, month, year, today) {
+  if (year) return dayOf(Number(year) + (year.length === 2 ? 2000 : 0), month, day)
+  var first = Number(today.substring(0, 4))
+  // 29 February is up to eight years away.
+  for (var y = first; y <= first + 8; y++) {
+    var key = dayOf(y, month, day)
+    if (key && key >= today) return key
+  }
+  return null
+}
+
+function nextDayOfMonth(day, today) {
+  for (var i = 0; i < 3; i++) {
+    var key = dayOf.apply(null, addMonths(today.substring(0, 8) + "01", i).split("-").slice(0, 2).map(Number).concat([day]))
+    if (key && key >= today) return key
+  }
+  return null
+}
+
 function shortDate(key, today) {
   var d = parseDateKey(key)
   if (!d) return ""

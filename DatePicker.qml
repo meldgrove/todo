@@ -6,9 +6,10 @@ import qs.Commons as Commons
 import qs.Ui as Ui
 import "tasks.js" as Tasks
 
-// Due date picker: quick choices and a month calendar. Emits picked("") for
-// "No date". Works from the keyboard: arrows move the highlighted day, Enter
-// picks it, 1-6 pick the quick choices.
+// Due date picker: a field for a typed date, quick choices, and a month
+// calendar. Emits picked("") for "No date". Works from the keyboard: arrows
+// move the highlighted day, a typed date ("fri", "15 jan") or 1-6 for a quick
+// choice highlights that one, and Enter picks it.
 //
 // It opens below `anchorItem`, or above it when there is more room there, and
 // always stays inside `boundsItem` (the whole window when unset). When even
@@ -49,12 +50,17 @@ Popup {
     { label: "In a month", key: Tasks.addMonths(today, 1) },
     { label: "No date", key: "" }
   ]
+  // The day the typed text means: "" for "No date", null for none (yet).
+  readonly property var typedKey: /^[1-6]$/.test(typed.text) ? choices[Number(typed.text) - 1].key
+                                                             : Tasks.parseDate(typed.text, today)
+  onTypedKeyChanged: if (typedKey) moveCursor(typedKey)
+
   readonly property int naturalCell: Style.space(30)
   readonly property int minimumCell: Style.space(18)
   // Everything but the day cells, so the cells alone can shrink to fit.
   readonly property real chromeWidth: leftPadding + rightPadding + 6 * days.spacing
-  readonly property real chromeHeight: topPadding + bottomPadding + quickChoices.implicitHeight
-    + monthRow.implicitHeight + weekdayHeight + 2 * content.spacing + 6 * days.spacing
+  readonly property real chromeHeight: topPadding + bottomPadding + typed.implicitHeight + quickChoices.implicitHeight
+    + monthRow.implicitHeight + weekdayHeight + 3 * content.spacing + 6 * days.spacing
   readonly property int weekdayHeight: Math.ceil(captionMetrics.height)
 
   readonly property real roomBelow: boundsRect.y + boundsRect.height - (anchorRect.y + anchorRect.height + gap)
@@ -93,6 +99,7 @@ Popup {
   }
 
   function openFor(current) {
+    typed.text = ""
     selected = current || ""
     moveCursor(Tasks.isDateKey(selected) ? selected : today)
     place()
@@ -123,6 +130,15 @@ Popup {
   function handleKey(event) {
     if (event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return false
     var key = event.key
+    if (typed.text !== "") {
+      if (key === Qt.Key_Return || key === Qt.Key_Enter) {
+        if (typedKey !== null) choose(typedKey)
+        return true
+      }
+      if ([Qt.Key_Up, Qt.Key_Down, Qt.Key_PageUp, Qt.Key_PageDown].indexOf(key) < 0) return false
+      // On from the day typed so far.
+      typed.text = ""
+    }
     if (key === Qt.Key_Left) moveCursor(Tasks.addDays(cursor, -1))
     else if (key === Qt.Key_Right) moveCursor(Tasks.addDays(cursor, 1))
     else if (key === Qt.Key_Up) moveCursor(Tasks.addDays(cursor, -7))
@@ -130,13 +146,13 @@ Popup {
     else if (key === Qt.Key_PageUp) shiftMonth(-1)
     else if (key === Qt.Key_PageDown) shiftMonth(1)
     else if (key === Qt.Key_Return || key === Qt.Key_Enter || key === Qt.Key_Space) choose(cursor)
-    else if (key >= Qt.Key_1 && key < Qt.Key_1 + choices.length) choose(choices[key - Qt.Key_1].key)
     else return false
     return true
   }
 
   modal: false
   focus: true
+  onOpened: typed.forceActiveFocus()
   closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
   padding: Style.spacing.popupPadding
 
@@ -176,9 +192,23 @@ Popup {
   contentItem: ColumnLayout {
     id: content
     spacing: Style.spacing.lg
-    focus: true
-    Keys.onPressed: function(event) {
-      if (picker.handleKey(event)) event.accepted = true
+
+    Ui.TextField {
+      id: typed
+      Layout.fillWidth: true
+      // The buttons and the calendar set the width.
+      Layout.preferredWidth: 0
+      focus: true
+      placeholderText: "fri, 15 jan, in 3 days"
+      // Dim until it is a date.
+      foreground: text === "" || picker.typedKey !== null ? picker.foreground : Util.alpha(picker.foreground, 0.55)
+      accent: picker.accent
+      font.family: picker.fontFamily
+      font.pixelSize: Style.font.body
+      // Before the field's own keys.
+      Keys.onPressed: function(event) {
+        if (picker.handleKey(event)) event.accepted = true
+      }
     }
 
     GridLayout {
@@ -195,7 +225,7 @@ Popup {
           Layout.fillWidth: true
           text: modelData.label
           bordered: true
-          selected: picker.selected === modelData.key
+          selected: (typed.text === "" ? picker.selected : picker.typedKey) === modelData.key
           foreground: picker.foreground
           fontFamily: picker.fontFamily
           onClicked: picker.choose(modelData.key)

@@ -30,6 +30,8 @@ const texts = [
 const descriptions = [...texts, "line\r\nline\rline\nline", "\n\n  indented\n", "b".repeat(9999) + "🎉", "c".repeat(9990) + "\n".repeat(20) + "d"]
 const dates = ["2027-01-31", "2028-02-29", "2027-02-29", "2027-13-01", "2027-00-10", "2027-1-1", "27-01-01", "0099-01-01", "0100-01-01", "9999-12-31", "2027-01-01 ", "", "today"]
 
+const typedDates = ["today", "Heute", "tom", "morgen", "Übermorgen", "fri", "Fr", "Freitag", "do.", "tu", "Di", "sat", "so", "next mon", "nächsten Montag", "in 3 days", "3d", "in 3 Tagen", "2w", "in einer Woche", "next week", "nächste Woche", "in a month", "3 Monate", "1 year", "15 jan", "15jan", "Jan 15", "january 15th, 2028", "15. Januar", "1 märz", "15 dec", "15. Dez.", "14 nov", "13 nov", "3 okt 28", "15.1.", "15.1", "15.01.2027", "1.2.27", "24. 12.", "29 feb", "29.2.27", "31 apr", "15th", "13.", "31.", "2027-1-5", "", " ", "f", "m", "15", "to", "jan", "33.", "friday lunch", "1/2", "0 jan"]
+
 // Lists on a few devices that change, sync, and lose answers, with a hub in
 // between. Every step has its input and the state after it.
 function story(seed) {
@@ -130,6 +132,7 @@ export function vectors(blobs) {
     titles: texts.map((text) => [text, Tasks.cleanText(text)]),
     descriptions: descriptions.map((text) => [text, Tasks.cleanDescription(text)]),
     dates: dates.map((date) => [date, Tasks.isDateKey(date)]),
+    typedDates: [TODAY, "2028-02-29", "2026-12-31"].map((today) => ({ today, days: typedDates.map((text) => [text, Tasks.parseDate(text, today)]) })),
     labels: [-400, -7, -2, -1, 0, 1, 2, 6, 7, 30, 400].map((n) => Tasks.addDays(TODAY, n)).map((due) => ({ due, today: TODAY, ...Tasks.dueInfo(due, TODAY) })),
     stamps: [["", START], [`${START}-0000-aaaaaaaa`, START + 1], [`${START}-0009-aaaaaaaa`, START], [`${START}-ffff-aaaaaaaa`, START - 5]]
       .map(([clock, now]) => ({ clock, now, device: "bbbbbbbb", next: Sync.nextStamp(clock, now, "bbbbbbbb") })),
