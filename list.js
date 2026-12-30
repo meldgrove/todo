@@ -83,7 +83,8 @@
 //   choose        chooser: as in the state, a button for it
 //   chosen        key: the choice, text: what was typed
 //   chooserClosed nothing was chosen
-//   act           action, id: as in the menu (choices)
+//   act           action, id: as in the menu (choices), or a button of a row:
+//                 "finish", "reopen", "star", or "delete" also for a task
 //   answer        yes: whether to do what asking says
 //   show          list, id: go to a task that a notice is about
 //   back          back to the list, ready to type a task
@@ -495,7 +496,7 @@ function key(r, event, ctx) {
   if (name === "Ctrl+F") {
     back(r)
     if (!selected) starNew(s)
-    else if (ctx.store.toggleStar(selected.id)) changed(r, selected.id, ctx)
+    else act(r, "star", selected.id, ctx)
     return true
   }
   // In the typed task's description, Ctrl+Enter adds that task.
@@ -651,17 +652,13 @@ function open(r, id, ctx) {
   else r.effects.openTask = id
 }
 
-// Finishes the selected task or project, or opens it again under Done. It
-// leaves the list, so the one below it is selected next, or above it when it
-// was last.
+// Finishes the selected task or project, or opens it again under Done.
 function finish(r, selected, ctx) {
-  if (selected.kind === "project" && selected.doneAt === null) return act(r, "finish", selected.id, ctx)
   if (selected.kind === "area" || selected.kind === "heading") return false
-  var next = neighbour(ctx.rows, selected.id)
-  if (!ctx.store.setDone(selected.id, selected.doneAt === null)) return false
-  back(r)
-  selectNext(r, next)
-  return true
+  var done = act(r, selected.doneAt === null ? "finish" : "reopen", selected.id, ctx)
+  // Finishing a project may ask first.
+  if (done && (selected.kind === null || selected.doneAt !== null)) back(r)
+  return done
 }
 
 function rowIds(rows) {
@@ -847,8 +844,8 @@ function named(r, chooser, text, ctx) {
   return true
 }
 
-// One of the menu's actions on an area, project, or heading. id may also be
-// the list shown, for a new project or heading in it.
+// One of the menu's actions on an area, project, or heading, or a row's
+// button. id may also be the list shown, for a new project or heading in it.
 function act(r, action, id, ctx) {
   var s = r.state
   var tasks = ctx.store.tasks
@@ -883,7 +880,11 @@ function act(r, action, id, ctx) {
     if (!shown || !ctx.store.drop(around, shown, id)) return false
     if (id === s.selectedId) r.effects.reveal = id
     return true
-  case "reopen": return ctx.store.setDone(id, false)
+  case "star":
+    if (!ctx.store.toggleStar(id)) return false
+    changed(r, id, ctx)
+    return true
+  case "reopen": return doNow(r, action, id, ctx)
   case "finish":
   case "delete":
     var question = questionFor(action, t, tasks)
@@ -914,12 +915,16 @@ function questionFor(action, t, tasks) {
   return "Delete " + name + "? This also deletes its " + (total > 0 ? count(total) : "headings") + "."
 }
 
+// Finishes, opens again, or deletes. It leaves the list, so when it was
+// selected, the one below it is next, or the one above when it was last.
 function doNow(r, action, id, ctx) {
   var s = r.state
-  var t = Tasks.findTask(ctx.store.tasks, id)
-  var area = t ? Places.parentOf(Places.byId(ctx.store.tasks), t) : null
+  var store = ctx.store
+  var t = Tasks.findTask(store.tasks, id)
+  if (!t) return false
+  var area = Places.parentOf(Places.byId(store.tasks), t)
   var next = neighbour(ctx.rows, id)
-  if (!(action === "finish" ? ctx.store.finishProject(id) : ctx.store.remove(id))) return false
+  if (!(action === "delete" ? store.remove(id) : action === "finish" && t.kind !== null ? store.finishProject(id) : store.setDone(id, action === "finish"))) return false
   if (action === "delete" && s.list === id) setList(r, area ? area.id : "focus", ctx)
   else if (s.selectedId === id) selectNext(r, next)
   return true
