@@ -36,6 +36,19 @@ async function stop() {
   await gone
 }
 
+// While the hub is off, as an older version would have left it.
+async function changeDatabase(sql) {
+  await stop()
+  const folder = join(work, "state/v3/do/todo-hub-Hub")
+  const files = readdirSync(folder).filter((n) => /^[0-9a-f]{64}\.sqlite$/.test(n))
+  assert.equal(files.length, 1)
+  const db = new DatabaseSync(join(folder, files[0]))
+  if (sql) assert.ok(db.prepare("SELECT count(*) AS n FROM records").get().n > 0)
+  db.exec(sql)
+  db.close()
+  await start()
+}
+
 before(start)
 
 after(async () => {
@@ -162,22 +175,22 @@ test("a hub with records of an older version starts empty, and the devices fill 
   await syncOnce(a)
   await syncOnce(b)
   await add(b, "Made offline")
-  await stop()
-  const folder = join(work, "state/v3/do/todo-hub-Hub")
-  for (const name of readdirSync(folder).filter((n) => /^[0-9a-f]{64}\.sqlite$/.test(n))) {
-    const db = new DatabaseSync(join(folder, name))
-    db.exec("DELETE FROM meta WHERE name = 'version'; UPDATE records SET blob = 'b2xk'")
-    db.close()
-  }
-  await start()
+  await changeDatabase("DELETE FROM meta WHERE name = 'version'; UPDATE records SET blob = 'b2xk'")
   assert.equal(await syncOnce(b), true)
   assert.equal(await syncOnce(a), true)
   assert.deepEqual(titles(a), ["Before the update", "Made offline"])
-  // Both kept their place on the hub, and a new device gets everything.
+  // Only once: after another start, a new device gets everything from the hub.
+  await changeDatabase("")
   const c = await joined(await link(a))
   assert.equal(await syncOnce(c), true)
   assert.deepEqual(titles(c), titles(a))
   assert.equal((await Hub.devices(a.config())).length, 3)
+  // An older hub ran in between and took a record that nobody can read now.
+  await changeDatabase("UPDATE records SET blob = 'b2xk', seq = seq + 100; UPDATE meta SET value = value + 100 WHERE name = 'seq'")
+  await add(a, "After going back")
+  assert.equal(await syncOnce(a), true)
+  assert.equal(await syncOnce(c), true)
+  assert.deepEqual(titles(c), ["After going back", "Before the update", "Made offline"])
 })
 
 test("edits of one task made offline on two devices are merged", async () => {

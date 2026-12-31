@@ -174,6 +174,7 @@ class SyncClient(private val scope: CoroutineScope, private val thread: Coroutin
 
     override fun ready(socket: HubSocket) = on(socket) {
         ready = true
+        outdated = false
         wait = 1.seconds
         push()
     }

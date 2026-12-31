@@ -329,8 +329,9 @@ When two devices change the same task offline, each field (title,
 description, dates, repeat, star, done, project, place in the list) keeps its
 latest change. A deleted task stays deleted.
 
-Update all your devices: one with a version from before areas and projects
-keeps syncing tasks, but does not show areas and projects.
+All devices and the hub need versions that belong together. A device that the
+hub does not understand stops syncing and says so; one with version 0.1 only
+shows that the hub cannot be reached.
 
 ### Update the hub
 
