@@ -431,9 +431,11 @@ export function vectors(blobs) {
 export const stored = () => JSON.parse(readFileSync(FILE, "utf8"))
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  let blobs
-  try { blobs = stored().crypto.blobs } catch {
-    const box = new Box(LIST_KEY)
+  const box = new Box(LIST_KEY)
+  let blobs = []
+  try { blobs = stored().crypto.blobs ?? [] } catch { /* a new file */ }
+  // Records stay as they are, until their format is replaced.
+  if (!blobs.length || blobs.some(({ id, blob }) => !box.open(id, blob))) {
     blobs = [good, field("description", ["Grüße 🎉 ".repeat(40).trim(), stamp]), { v: 1, id: "t1", deleted: stamp }]
       .map((record) => ({ id: box.hubId(record.id), blob: box.seal(record), record }))
   }

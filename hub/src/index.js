@@ -3,6 +3,10 @@
 // One Durable Object holds everything. ../../docs/sync.md describes the API.
 import { DurableObject } from "cloudflare:workers"
 
+// Of the messages and the records in them. The hub cannot read a record, so
+// it cannot turn an old one into a new one: with a new version it starts
+// empty, and the devices send everything again.
+const VERSION = 2
 const CODE_MINUTES = 10
 const MAX_DEVICES = 50
 const MAX_TASKS = 100_000
@@ -68,9 +72,13 @@ export class Hub extends DurableObject {
       CREATE TABLE IF NOT EXISTS codes (code TEXT PRIMARY KEY, expires INTEGER NOT NULL) WITHOUT ROWID;
       CREATE TABLE IF NOT EXISTS records (seq INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, blob TEXT NOT NULL);
     `)
-    if (this.meta("epoch") === null) {
-      this.setMeta("epoch", randomText(12))
-      this.setMeta("seq", 0)
+    if (this.meta("version") !== VERSION) {
+      this.ctx.storage.transactionSync(() => {
+        this.sql.exec("DELETE FROM records")
+        this.setMeta("epoch", randomText(12))
+        this.setMeta("seq", 0)
+        this.setMeta("version", VERSION)
+      })
     }
   }
 
@@ -191,7 +199,7 @@ export class Hub extends DurableObject {
   }
 
   hello(socket, message) {
-    if (message.version !== 1) {
+    if (message.version !== VERSION) {
       socket.close(4002, "version")
       return
     }

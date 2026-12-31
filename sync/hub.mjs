@@ -3,6 +3,8 @@
 // (sync.js); docs/sync.md describes the messages.
 import { Box, newListKey } from "./crypto.mjs"
 
+// Of the messages and the records in them; the hub has to have the same.
+const VERSION = 2
 const PING_EVERY = 45_000
 const PONG_WITHIN = 15_000
 const RETRY_FIRST = 1_000
@@ -88,8 +90,9 @@ export async function pair(config) {
 
 // Stays connected until close(). handlers:
 //   position()                   { epoch, cursor } to start from
-//   state(name, reason)          connecting, online, offline, or refused: this
-//                                device was removed; it does not try again
+//   state(name)                  connecting, online, offline, outdated: the
+//                                hub has another version, it tries again; or
+//                                refused: this device was removed, it does not
 //   welcome(epoch)               before the first changes
 //   changes([{ seq, record }])   record is null when it can't be decrypted
 //   ready()                      everything missed has arrived
@@ -110,7 +113,7 @@ export class HubConnection {
   connect() {
     if (this.closed) return
     clearTimeout(this.retryTimer)
-    this.on.state("connecting", "")
+    this.on.state("connecting")
     const socket = new WebSocket(`${this.config.hub.replace(/^http/, "ws")}/api/sync`, {
       headers: { authorization: `Bearer ${this.config.token}` }
     })
@@ -119,7 +122,7 @@ export class HubConnection {
     this.watch = setTimeout(() => this.lost(socket), PONG_WITHIN)
     socket.onopen = () => {
       const { epoch, cursor } = this.on.position()
-      socket.send(JSON.stringify({ type: "hello", version: 1, epoch, cursor }))
+      socket.send(JSON.stringify({ type: "hello", version: VERSION, epoch, cursor }))
     }
     socket.onmessage = (event) => { if (this.socket === socket) this.receive(event.data) }
     socket.onclose = (event) => this.lost(socket, event.code)
@@ -141,7 +144,7 @@ export class HubConnection {
       this.ready = true
       this.retry = RETRY_FIRST
       this.pings = setInterval(() => this.ping(), PING_EVERY)
-      this.on.state("online", "")
+      this.on.state("online")
       this.on.ready()
     } else if (message.type === "pushed") {
       const acks = message.accepted.map(({ id, seq }) => ({ ...this.sent.get(id), seq })).filter((ack) => ack.id)
@@ -185,7 +188,7 @@ export class HubConnection {
       this.refuse()
       return
     }
-    this.on.state("offline", "")
+    this.on.state(code === 4002 ? "outdated" : "offline")
     const wait = this.retry * (0.75 + Math.random() / 2)
     this.retry = Math.min(this.retry * 2, RETRY_MOST)
     this.retryTimer = setTimeout(() => this.retryOrRefuse(), wait)
@@ -207,7 +210,7 @@ export class HubConnection {
 
   refuse() {
     this.closed = true
-    this.on.state("refused", "")
+    this.on.state("refused")
   }
 
   stop() {

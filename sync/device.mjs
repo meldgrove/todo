@@ -6,7 +6,7 @@ import { HubConnection } from "./hub.mjs"
 const BATCH = 200
 
 export class Device {
-  // onState(name): connecting, online, offline, refused, or synced: connected
+  // onState(name): connecting, online, offline, outdated, refused, or synced: connected
   // and nothing left to send.
   constructor(files, { onState = () => {}, onError = (error) => { throw error } } = {}) {
     this.files = files
@@ -76,10 +76,11 @@ export async function syncOnce(files, timeout = 20_000) {
       device = new Device(files, {
         onError: reject,
         onState: (name) => {
-          if (name !== "synced" && name !== "refused") return
+          if (!["synced", "refused", "outdated"].includes(name)) return
           clearTimeout(timer)
           if (name === "synced") resolve(true)
-          else reject(new Error("This device was removed from the hub."))
+          else reject(new Error(name === "refused" ? "This device was removed from the hub."
+            : "This device and the hub have different versions of To Do. Update both; then sync goes on."))
         }
       })
       device.connection.connect()

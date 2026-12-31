@@ -332,6 +332,23 @@ latest change. A deleted task stays deleted.
 Update all your devices: one with a version from before areas and projects
 keeps syncing tasks, but does not show areas and projects.
 
+### Update the hub
+
+The hub does not update itself. When a release needs a new hub, its notes say
+so, and To Do says that the hub has another version. First let every device
+sync once. Then, in a clone of this repository:
+
+```bash
+git pull && cd hub
+npm ci
+npx wrangler deploy
+```
+
+If the button made your hub, you can instead replace `src/index.js` in the
+repository it made with [the new one](hub/src/index.js). Update To Do on all
+devices too, in any order. Sync goes on by itself: the devices stay connected
+to the hub and send their lists again.
+
 ### The todo command
 
 For a server or scripts, `sync/todo` is the same list without a screen. It

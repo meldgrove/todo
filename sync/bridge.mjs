@@ -9,7 +9,7 @@
 //      { do: "join", link }             add this device
 //      { do: "push", records }          sync.js, outgoing
 //      { do: "pair" | "devices" | "leave" }    { do: "remove", id }
-// Out: { event: "state", name }         off, connecting, online, offline, refused
+// Out: { event: "state", name }         off, connecting, online, offline, outdated, refused
 //      { event: "joined", device }      then QML starts again with "start"
 //      { event: "welcome", epoch, device }  { event: "changes", changes }  { event: "ready" }
 //      { event: "pushed", acks, changes }

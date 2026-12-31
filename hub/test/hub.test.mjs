@@ -3,9 +3,10 @@
 import { after, before, test } from "node:test"
 import assert from "node:assert/strict"
 import { spawn, execFile } from "node:child_process"
-import { copyFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
+import { copyFileSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { DatabaseSync } from "node:sqlite"
 import { promisify } from "node:util"
 import { Tasks } from "../../sync/engine.mjs"
 import { Device, syncOnce } from "../../sync/device.mjs"
@@ -19,7 +20,7 @@ const SETUP_KEY = "setup-key-for-the-tests"
 const work = mkdtempSync(join(tmpdir(), "todo-hub-"))
 let server
 
-before(async () => {
+async function start() {
   server = spawn("npx", ["wrangler", "dev", "--port", String(PORT), "--persist-to", join(work, "state"), "--var", `SETUP_KEY:${SETUP_KEY}`],
     { cwd: new URL("..", import.meta.url), stdio: "ignore", detached: true, env: { ...process.env, WRANGLER_SEND_METRICS: "false", CI: "1" } })
   for (let i = 0; i < 100; i++) {
@@ -27,10 +28,18 @@ before(async () => {
     await new Promise((r) => setTimeout(r, 200))
   }
   throw new Error("the hub did not start")
-})
+}
 
-after(() => {
+async function stop() {
+  const gone = new Promise((resolve) => server.once("exit", resolve))
   process.kill(-server.pid)
+  await gone
+}
+
+before(start)
+
+after(async () => {
+  await stop()
   rmSync(work, { recursive: true, force: true })
 })
 
@@ -109,12 +118,66 @@ test("a change reaches a connected device at once, and the hub can't read it", a
   const socket = new WebSocket(`${HUB.replace("http", "ws")}/api/sync`, { headers: { authorization: `Bearer ${b.config().token}` } })
   const seen = []
   socket.onmessage = (e) => seen.push(e.data)
-  socket.onopen = () => socket.send(JSON.stringify({ type: "hello", version: 1, epoch: "", cursor: 0 }))
+  socket.onopen = () => socket.send(JSON.stringify({ type: "hello", version: 2, epoch: "", cursor: 0 }))
   await until(() => seen.some((m) => m.includes('"ready"')), "no answer")
   socket.close()
   const [task] = a.read().tasks
   assert.ok(seen.some((m) => m.includes("blob")))
   assert.ok(!seen.join().includes("Secret") && !seen.join().includes(task.id))
+})
+
+test("a device with another version is told, and nothing is exchanged", async () => {
+  const a = await first()
+  const socket = new WebSocket(`${HUB.replace("http", "ws")}/api/sync`, { headers: { authorization: `Bearer ${a.config().token}` } })
+  const seen = []
+  let code = 0
+  socket.onmessage = (e) => seen.push(e.data)
+  socket.onclose = (e) => { code = e.code }
+  socket.onopen = () => socket.send(JSON.stringify({ type: "hello", version: 1, epoch: "", cursor: 0 }))
+  await until(() => code !== 0, "not closed")
+  assert.equal(code, 4002)
+  assert.deepEqual(seen, [])
+})
+
+test("a hub of another version tells the device to update", async () => {
+  const { WebSocket } = globalThis
+  globalThis.WebSocket = class extends EventTarget {
+    constructor() {
+      super()
+      setTimeout(() => this.onclose({ code: 4002 }), 10)
+    }
+    close() {}
+  }
+  try {
+    await assert.rejects(syncOnce(await first()), /different versions/)
+  } finally {
+    globalThis.WebSocket = WebSocket
+  }
+})
+
+test("a hub with records of an older version starts empty, and the devices fill it again", async () => {
+  const a = await first()
+  const b = await joined(await link(a))
+  await add(a, "Before the update")
+  await syncOnce(a)
+  await syncOnce(b)
+  await add(b, "Made offline")
+  await stop()
+  const folder = join(work, "state/v3/do/todo-hub-Hub")
+  for (const name of readdirSync(folder).filter((n) => /^[0-9a-f]{64}\.sqlite$/.test(n))) {
+    const db = new DatabaseSync(join(folder, name))
+    db.exec("DELETE FROM meta WHERE name = 'version'; UPDATE records SET blob = 'b2xk'")
+    db.close()
+  }
+  await start()
+  assert.equal(await syncOnce(b), true)
+  assert.equal(await syncOnce(a), true)
+  assert.deepEqual(titles(a), ["Before the update", "Made offline"])
+  // Both kept their place on the hub, and a new device gets everything.
+  const c = await joined(await link(a))
+  assert.equal(await syncOnce(c), true)
+  assert.deepEqual(titles(c), titles(a))
+  assert.equal((await Hub.devices(a.config())).length, 3)
 })
 
 test("edits of one task made offline on two devices are merged", async () => {

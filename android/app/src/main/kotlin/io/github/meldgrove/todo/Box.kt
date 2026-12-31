@@ -12,6 +12,9 @@ import kotlinx.serialization.json.JsonObject
 
 private const val PAD = 256
 
+/** The format of a record, its first byte. It stands for one algorithm with a key of its own. */
+private const val FORMAT: Byte = 2
+
 private fun ByteArray.url() = Base64.getUrlEncoder().withoutPadding().encodeToString(this)
 
 private fun hmac(key: ByteArray, data: ByteArray) =
@@ -25,7 +28,7 @@ class Box(listKey: String) {
     private val secret = hmac(ByteArray(32), Base64.getUrlDecoder().decode(listKey).also { require(it.size == 32) })
     private fun derive(purpose: String) = hmac(secret, "meldgrove-todo $purpose".toByteArray() + 1)
 
-    private val recordKey = SecretKeySpec(derive("records"), "AES")
+    private val recordKey = SecretKeySpec(derive("records $FORMAT"), "AES")
     private val idKey = derive("ids")
 
     /** Proves to the hub that a device has this list's key, without the key. */
@@ -40,21 +43,22 @@ class Box(listKey: String) {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, recordKey)
         cipher.updateAAD(hubId(record["id"].string()!!).toByteArray())
-        return Base64.getEncoder().encodeToString(cipher.iv + cipher.doFinal(padded))
+        return Base64.getEncoder().encodeToString(byteArrayOf(FORMAT) + cipher.iv + cipher.doFinal(padded))
     }
 
-    /** The record, or null when it was not made with this key for this id. */
+    /** The record, or null when it was not made with this key for this id, or in a format this version does not know. */
     fun open(hubId: String, blob: String): JsonObject? = try {
         val data = Base64.getDecoder().decode(blob)
+        require(data.firstOrNull() == FORMAT)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE, recordKey, GCMParameterSpec(128, data, 0, 12))
+        cipher.init(Cipher.DECRYPT_MODE, recordKey, GCMParameterSpec(128, data, 1, 12))
         cipher.updateAAD(hubId.toByteArray())
-        val record = Json.parseToJsonElement(cipher.doFinal(data, 12, data.size - 12).decodeToString()) as? JsonObject
+        val record = Json.parseToJsonElement(cipher.doFinal(data, 13, data.size - 13).decodeToString()) as? JsonObject
         record?.takeIf { it["id"].string()?.let(::hubId) == hubId }
     } catch (_: GeneralSecurityException) {
         null
     } catch (_: IllegalArgumentException) {
-        // Not base64, too short, or (SerializationException) not JSON.
+        // Not base64, another format, too short, or (SerializationException) not JSON.
         null
     }
 }

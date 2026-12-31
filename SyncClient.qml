@@ -11,7 +11,8 @@ Item {
   property var store: null
 
   // "off": this device does not sync. "connecting", "online", "offline".
-  // "refused": the device was removed from the hub.
+  // "outdated": the hub has another version. "refused": the device was
+  // removed from the hub.
   property string status: "off"
   // An answer to setup, join, pair, devices, remove, or leave is awaited.
   property bool busy: false
