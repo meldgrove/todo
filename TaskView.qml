@@ -63,6 +63,7 @@ FocusScope {
   readonly property string syncStatus: syncClient ? syncClient.status : "off"
   readonly property string syncTip: syncStatus === "off" ? "Sync with other devices"
     : syncStatus === "refused" ? "Sync stopped: this device was removed from the hub"
+    : syncStatus === "outdated" ? "Sync waits: this device and the hub have different versions"
     : syncStatus !== "online" ? "Offline. Changes are sent later."
     : syncClient.waiting > 0 ? "Sending changes" : "Synced"
 

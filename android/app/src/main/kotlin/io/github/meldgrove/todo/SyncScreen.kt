@@ -162,6 +162,7 @@ private fun TurnedOn(app: TodoApp, status: SyncStatus, busy: Boolean, ask: (susp
                 SyncStatus.SYNCED -> R.string.status_synced
                 SyncStatus.ONLINE -> R.string.status_sending
                 SyncStatus.CONNECTING -> R.string.status_connecting
+                SyncStatus.OUTDATED -> R.string.status_outdated
                 SyncStatus.REFUSED -> R.string.status_refused
                 else -> R.string.status_offline
             },

@@ -25,6 +25,9 @@ import okhttp3.WebSocketListener
 /** Most the hub takes in one message, less some room. */
 private const val MESSAGE_SIZE = 700_000
 
+/** Of the messages and the records in them; the hub has to have the same. */
+private const val VERSION = 2
+
 /** The connection of this device. key is the list key. */
 data class HubConfig(val hub: String, val device: String, val token: String, val key: String)
 
@@ -125,9 +128,12 @@ class HubSocket(private val config: HubConfig, epoch: String, cursor: Long, priv
         fun ready(socket: HubSocket)
         /** The answer to push(). changes: records the hub has a newer one of. */
         fun pushed(socket: HubSocket, acks: List<Ack>, changes: List<Change>)
-        /** Called once. removed: this device is no longer on the hub. */
-        fun closed(socket: HubSocket, removed: Boolean)
+        /** Called once. */
+        fun closed(socket: HubSocket, reason: Closed)
     }
+
+    /** REMOVED: this device is no longer on the hub. OUTDATED: the hub has another version. */
+    enum class Closed { LOST, REMOVED, OUTDATED }
 
     private val box = Box(config.key)
     // Records sent and not answered, by the hub's id.
@@ -139,7 +145,7 @@ class HubSocket(private val config: HubConfig, epoch: String, cursor: Long, priv
         override fun onOpen(webSocket: WebSocket, response: Response) {
             webSocket.send(buildJsonObject {
                 put("type", JsonPrimitive("hello"))
-                put("version", JsonPrimitive(1))
+                put("version", JsonPrimitive(VERSION))
                 put("epoch", JsonPrimitive(epoch))
                 put("cursor", JsonPrimitive(cursor))
             }.toString())
@@ -164,16 +170,16 @@ class HubSocket(private val config: HubConfig, epoch: String, cursor: Long, priv
 
         override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
             webSocket.close(1000, null)
-            end(code == 4001)
+            end(when (code) { 4001 -> Closed.REMOVED; 4002 -> Closed.OUTDATED; else -> Closed.LOST })
         }
 
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) =
-            end(response?.code == 401 && problemOf(response, parse(response.body.string())) == Problem.REMOVED)
+            end(if (response?.code == 401 && problemOf(response, parse(response.body.string())) == Problem.REMOVED) Closed.REMOVED else Closed.LOST)
 
-        private fun end(removed: Boolean) {
+        private fun end(reason: Closed) {
             if (over) return
             over = true
-            listener.closed(this@HubSocket, removed)
+            listener.closed(this@HubSocket, reason)
         }
     })
 

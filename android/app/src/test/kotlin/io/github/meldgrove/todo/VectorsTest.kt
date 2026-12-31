@@ -3,6 +3,7 @@ package io.github.meldgrove.todo
 import java.io.File
 import java.time.LocalDate
 import java.time.ZoneId
+import java.util.Base64
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -233,6 +234,9 @@ class VectorsTest {
             assertNull(box.open("A" + it.text("id").drop(1), it.text("blob")))
             assertNull(Box(newListKey()).open(it.text("id"), it.text("blob")))
         }
+        val (id, blob) = crypto.get("blobs").jsonArray[0].let { it.text("id") to it.text("blob") }
+        val other = Base64.getDecoder().decode(blob).also { it[0] = 1 }
+        assertNull(box.open(id, Base64.getEncoder().encodeToString(other)))
         assertNull(box.open("x", "AAAA"))
         assertNull(box.open("x", "?"))
     }

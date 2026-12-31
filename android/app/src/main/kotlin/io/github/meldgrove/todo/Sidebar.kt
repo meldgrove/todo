@@ -147,8 +147,9 @@ fun Sidebar(app: TodoApp, home: Home, drawer: Drawer, places: Places, today: Loc
         }
         Row(Modifier.padding(top = 10.dp, bottom = 12.dp, start = 4.dp), Arrangement.spacedBy(6.dp)) {
             Foot(R.drawable.ic_check, stringResource(R.string.done), chosen = home.view == View.DONE.key) { onGo(View.DONE.key) }
-            val off = status == SyncStatus.OFFLINE || status == SyncStatus.CONNECTING || status == SyncStatus.REFUSED
-            Foot(if (off) R.drawable.ic_cloud_off else R.drawable.ic_cloud, stringResource(R.string.sync), if (status == SyncStatus.REFUSED) MaterialTheme.colorScheme.error else null, onClick = onSync)
+            val stopped = status == SyncStatus.REFUSED || status == SyncStatus.OUTDATED
+            val off = stopped || status == SyncStatus.OFFLINE || status == SyncStatus.CONNECTING
+            Foot(if (off) R.drawable.ic_cloud_off else R.drawable.ic_cloud, stringResource(R.string.sync), if (stopped) MaterialTheme.colorScheme.error else null, onClick = onSync)
         }
     }
 }

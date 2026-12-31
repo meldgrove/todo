@@ -18,8 +18,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 private const val BATCH = 200
 
-/** SYNCED: connected, and nothing left to send. REFUSED: removed from the hub. */
-enum class SyncStatus { OFF, OFFLINE, CONNECTING, ONLINE, SYNCED, REFUSED }
+/** SYNCED: connected, and nothing left to send. OUTDATED: the hub has another version. REFUSED: removed from the hub. */
+enum class SyncStatus { OFF, OFFLINE, CONNECTING, ONLINE, SYNCED, OUTDATED, REFUSED }
 
 /**
  * Keeps the store in sync while someone holds the connection: the open app,
@@ -37,6 +37,7 @@ class SyncClient(private val scope: CoroutineScope, private val thread: Coroutin
     private var pushing = false
     // The hub removed this device; it does not try again.
     private var refused = false
+    private var outdated = false
     private var retry: Job? = null
     private var wait = 1.seconds
 
@@ -68,7 +69,7 @@ class SyncClient(private val scope: CoroutineScope, private val thread: Coroutin
         if (config == null || refused) return@withContext true
         hold()
         try {
-            withTimeoutOrNull(timeout) { status.first { it == SyncStatus.SYNCED || it == SyncStatus.REFUSED || it == SyncStatus.OFF } } != null
+            withTimeoutOrNull(timeout) { status.first { it == SyncStatus.SYNCED || it == SyncStatus.OUTDATED || it == SyncStatus.REFUSED || it == SyncStatus.OFF } } != null
         } finally {
             release()
         }
@@ -108,6 +109,7 @@ class SyncClient(private val scope: CoroutineScope, private val thread: Coroutin
         withContext(thread) {
             config = null
             refused = false
+            outdated = false
             configFile.write(null)
             disconnect()
         }
@@ -137,6 +139,7 @@ class SyncClient(private val scope: CoroutineScope, private val thread: Coroutin
         state.value = when {
             config == null -> SyncStatus.OFF
             refused -> SyncStatus.REFUSED
+            outdated -> SyncStatus.OUTDATED
             else -> SyncStatus.OFFLINE
         }
     }
@@ -171,6 +174,7 @@ class SyncClient(private val scope: CoroutineScope, private val thread: Coroutin
 
     override fun ready(socket: HubSocket) = on(socket) {
         ready = true
+        outdated = false
         wait = 1.seconds
         push()
     }
@@ -181,11 +185,12 @@ class SyncClient(private val scope: CoroutineScope, private val thread: Coroutin
         push()
     }
 
-    override fun closed(socket: HubSocket, removed: Boolean) = on(socket) {
-        refused = removed
+    override fun closed(socket: HubSocket, reason: HubSocket.Closed) = on(socket) {
+        refused = reason == HubSocket.Closed.REMOVED
+        outdated = reason == HubSocket.Closed.OUTDATED
         val next = wait
         disconnect()
-        if (removed || holders == 0) return@on
+        if (refused || holders == 0) return@on
         wait = minOf(next * 2, 1.minutes)
         retry = scope.launch {
             delay(next * Random.nextDouble(0.75, 1.25))

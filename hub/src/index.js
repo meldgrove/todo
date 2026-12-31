@@ -3,6 +3,10 @@
 // One Durable Object holds everything. ../../docs/sync.md describes the API.
 import { DurableObject } from "cloudflare:workers"
 
+// Of the messages and the records in them. The hub cannot read a record, so
+// it cannot turn an old one into a new one: with a new version it starts
+// empty, and the devices send everything again.
+const VERSION = 2
 const CODE_MINUTES = 10
 const MAX_DEVICES = 50
 const MAX_TASKS = 100_000
@@ -68,9 +72,13 @@ export class Hub extends DurableObject {
       CREATE TABLE IF NOT EXISTS codes (code TEXT PRIMARY KEY, expires INTEGER NOT NULL) WITHOUT ROWID;
       CREATE TABLE IF NOT EXISTS records (seq INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, blob TEXT NOT NULL);
     `)
-    if (this.meta("epoch") === null) {
-      this.setMeta("epoch", randomText(12))
-      this.setMeta("seq", 0)
+    // With the last number, so records of an older hub in between are noticed too.
+    if (this.meta("version") !== `${VERSION}/${this.meta("seq")}`) {
+      this.ctx.storage.transactionSync(() => {
+        this.sql.exec("DELETE FROM records")
+        this.setMeta("epoch", randomText(12))
+        this.setSeq(0)
+      })
     }
   }
 
@@ -80,6 +88,11 @@ export class Hub extends DurableObject {
 
   setMeta(name, value) {
     this.sql.exec("INSERT INTO meta (name, value) VALUES (?1, ?2) ON CONFLICT (name) DO UPDATE SET value = ?2", name, value)
+  }
+
+  setSeq(seq) {
+    this.setMeta("seq", seq)
+    this.setMeta("version", `${VERSION}/${seq}`)
   }
 
   // ---- requests ---------------------------------------------------------------
@@ -191,7 +204,7 @@ export class Hub extends DurableObject {
   }
 
   hello(socket, message) {
-    if (message.version !== 1) {
+    if (message.version !== VERSION) {
       socket.close(4002, "version")
       return
     }
@@ -250,7 +263,7 @@ export class Hub extends DurableObject {
       accepted.push({ id, seq })
       news.push({ id, seq, blob })
     }
-    if (accepted.length > 0) this.setMeta("seq", seq)
+    if (accepted.length > 0) this.setSeq(seq)
     socket.send(JSON.stringify({ type: "pushed", accepted, conflicts }))
     if (news.length === 0) return
     const text = JSON.stringify({ type: "changes", changes: news })

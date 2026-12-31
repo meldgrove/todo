@@ -140,6 +140,7 @@
     <string name="status_sending">Änderungen werden gesendet</string>
     <string name="status_connecting">Verbindung wird aufgebaut</string>
     <string name="status_offline">Offline. Änderungen werden gesendet, sobald es eine Verbindung gibt.</string>
+    <string name="status_outdated">Dieses Gerät und der Hub haben verschiedene Versionen von To Do. Aktualisiere beide, dann geht das Synchronisieren weiter.</string>
     <string name="status_refused">Dieses Gerät wurde vom Hub entfernt. Die Aufgaben sind noch hier. Beende das Synchronisieren und verbinde es dann mit einem Link von einem anderen Gerät neu.</string>
     <string name="add_device">Gerät hinzufügen</string>
     <string name="pair_help">Scanne das in To Do auf dem anderen Gerät oder schicke ihm den Link. Er gilt einmal, 10 Minuten lang. Wer ihn hat, kann deine Aufgaben lesen.</string>

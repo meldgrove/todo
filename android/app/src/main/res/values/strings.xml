@@ -141,6 +141,7 @@
     <string name="status_sending">Sending changes</string>
     <string name="status_connecting">Connecting</string>
     <string name="status_offline">Offline. Changes are sent once there is a connection.</string>
+    <string name="status_outdated">This device and the hub have different versions of To Do. Update both; then sync goes on.</string>
     <string name="status_refused">This device was removed from the hub. Its tasks are still here. Stop syncing, then join again with a link from another device.</string>
     <string name="add_device">Add a device</string>
     <string name="pair_help">Scan this in To Do on the other device, or send it the link. It works once, for 10 minutes. Whoever has it can read your tasks.</string>

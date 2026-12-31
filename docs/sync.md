@@ -87,13 +87,21 @@ send. All values are derived from it with HKDF-SHA256 (no salt, 32 bytes):
 
 | Info | Used for |
 | --- | --- |
-| `meldgrove-todo records` | AES-256-GCM key of the records |
+| `meldgrove-todo records 2` | AES-256-GCM key of the records in format 2 |
 | `meldgrove-todo ids` | HMAC-SHA256 key: the hub's id of a task is the first 16 bytes of the HMAC of its id |
 | `meldgrove-todo check` | sent to the hub, so it only adds devices that have this list's key |
 
 A record is JSON, padded with spaces to a multiple of 256 bytes. What the hub
-stores is base64 of 12 random bytes (nonce), the encrypted text, and the
-16-byte tag; the hub's id is authenticated with it.
+stores is base64 of the format (one byte, 2), 12 random bytes (nonce), the
+encrypted text, and the 16-byte tag; the hub's id is authenticated with it.
+
+The **format** stands for one algorithm with a key of its own. To replace the
+algorithm, add the next number with its own info text to `sync/crypto.mjs` and
+`Box.kt`, write new examples (`dev/sync-vectors.mjs`), and raise the version of
+the hub API. A device reads only the formats it lists, so nobody can make it
+take a weaker one. There is one format at a time: the hub starts empty with a
+new version, and the devices, which have the whole list, fill it again. The
+devices stay on the hub.
 
 The hub can see: how many tasks there are, roughly how long each is, when one
 changes, and the devices with their names and the time they last connected. It cannot read
@@ -104,7 +112,7 @@ Removing a device ends its access to the hub. It keeps the list as it was,
 and the list key. After losing a device to someone else, start over with a
 new key: `todo setup HUB --reset` on one device, then add the others again.
 
-## Hub API, version 1
+## Hub API, version 2
 
 Errors are `{ code, error }`: a word for programs, a sentence for people.
 Tokens and codes are 32 and 18 random bytes; the hub stores only their
@@ -123,7 +131,7 @@ The link that adds a device is `https://HUB/pair#CODE.KEY`.
 
 Messages on the WebSocket are JSON:
 
-1. Device: `{ type: "hello", version: 1, epoch, cursor }`. `epoch` is the hub
+1. Device: `{ type: "hello", version: 2, epoch, cursor }`. `epoch` is the hub
    database it knows, `cursor` the last change it has.
 2. Hub: `{ type: "welcome", epoch }`. With another epoch than the device's,
    the hub is new or was reset, and the device sends everything again.
@@ -138,5 +146,5 @@ Messages on the WebSocket are JSON:
 6. The other devices get accepted records as `changes` at once.
 
 The text `ping` is answered with `pong`. The hub closes with 4000 (it does not
-understand the message), 4001 (the device was removed), 4002 (unknown
-version), or 4003 (full: 100,000 tasks).
+understand the message), 4001 (the device was removed), 4002 (another
+version: the device says so and tries again), or 4003 (full: 100,000 tasks).
