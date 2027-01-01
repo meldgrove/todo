@@ -57,7 +57,7 @@ omarchy plugin remove simonmcschubert.todo
 | `Alt+Shift+Up` / `Alt+Shift+Down` | The list above or below in the sidebar, also areas and projects. |
 | `Ctrl+N` | New project, area, or heading. |
 | `Ctrl+M` | Menu of the area or project shown, or of the selected project or heading. |
-| `Ctrl+B` | Shows and hides the sidebar in a narrow window. |
+| `Ctrl+B` | Shows and hides the sidebar. In a narrow window, it opens over the list. Also the arrows at the bottom of the sidebar and the menu icon at the top. |
 | `Tab` / `Shift+Tab` in a task | Goes from the title to the [checklist](#checklists), the description, and back. |
 | `Ctrl+?` | All keyboard shortcuts (also the keyboard icon at the top). `Esc` closes them. |
 
@@ -550,6 +550,15 @@ The GitHub environment `release` holds the key that signs the Android app
 and `ANDROID_KEYSTORE_PASSWORD`; variable `ANDROID_CERTIFICATE_SHA256`). Keep
 a copy elsewhere: without the key, installed apps can't be updated. A fork
 needs its own key and its own `applicationId`.
+
+After a release, but not after a release candidate, the workflow also deploys
+the maintainer's hub. When the release changes the version of the hub API, it
+leaves the hub alone and says so in a warning: [update it by
+hand](#update-the-hub) once every device has synced. The GitHub environment
+`hub` holds the secrets for this: `CLOUDFLARE_API_TOKEN` (template "Edit
+Cloudflare Workers"), `CLOUDFLARE_ACCOUNT_ID`, and `HUB_HOST`, the hub's
+address without `https://`. Without the token, as in a fork, no hub is
+deployed.
 
 ## License
 

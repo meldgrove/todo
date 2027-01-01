@@ -127,6 +127,10 @@ SHA-256.
 | `DELETE /api/devices/ID` | token | removes a device |
 | `GET /api/sync` | token | WebSocket, below |
 
+`GET /version`, outside `/api/` and without authorization, answers with the
+version of the API as plain text. The release workflow compares it before it
+deploys a hub.
+
 The link that adds a device is `https://HUB/pair#CODE.KEY`.
 
 Messages on the WebSocket are JSON:

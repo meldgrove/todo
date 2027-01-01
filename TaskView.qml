@@ -64,6 +64,7 @@ FocusScope {
 
   // The sidebar has no room next to the list: it opens over it.
   readonly property bool narrow: inWindow && width < Style.space(660)
+  readonly property bool sidebarBeside: inWindow && !narrow && !ui.sidebarHidden
 
   readonly property string syncStatus: syncClient ? syncClient.status : "off"
   readonly property string syncTip: syncStatus === "off" ? "Sync with other devices"
@@ -299,7 +300,7 @@ FocusScope {
   Item {
     id: main
     anchors.fill: parent
-    anchors.leftMargin: (view.inWindow && !view.narrow ? sidebar.width : 0) + (view.inWindow ? Style.spacing.panelPadding : 0)
+    anchors.leftMargin: (view.sidebarBeside ? sidebar.width : 0) + (view.inWindow ? Style.spacing.panelPadding : 0)
     anchors.topMargin: view.inWindow ? Style.spacing.panelPadding : 0
     anchors.rightMargin: anchors.topMargin
     anchors.bottomMargin: anchors.topMargin
@@ -320,19 +321,20 @@ FocusScope {
         spacing: Style.spacing.sm
 
         Ui.Button {
-          visible: view.narrow
+          id: sidebarButton
+          visible: view.inWindow && !view.sidebarBeside
           Layout.alignment: Qt.AlignTop
           iconText: "\uf0c9"
           foreground: view.foreground
           fontFamily: view.fontFamily
-          tooltipText: "Lists (Ctrl+B)"
+          tooltipText: "Show the sidebar (Ctrl+B)"
           onClicked: view.send({ type: "sidebar" })
         }
 
         RowLayout {
           id: titleRow
           Layout.fillWidth: true
-          Layout.leftMargin: view.narrow ? 0 : Style.spacing.rowPaddingX
+          Layout.leftMargin: sidebarButton.visible ? 0 : Style.spacing.rowPaddingX
           spacing: Style.spacing.lg
 
           // In line with the check boxes of the list, and with the first line
@@ -621,7 +623,7 @@ FocusScope {
     anchors.top: parent.top
     anchors.bottom: parent.bottom
     anchors.left: parent.left
-    visible: view.inWindow && (!view.narrow || view.ui.sidebarShown)
+    visible: view.sidebarBeside || (view.narrow && view.ui.sidebarShown)
     width: sidebar.width
     color: view.background
 

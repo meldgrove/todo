@@ -562,8 +562,6 @@ test("the sidebar's lists are reached one after the other, folded projects are n
 
 test("in a narrow window, Ctrl+B opens the sidebar, and the arrow keys go through it", () => {
   const v = view("window", PLACES)
-  v.key("Ctrl+B")
-  assert.equal(v.state.sidebarShown, false)
   v.narrow = true
   v.key("Ctrl+B")
   v.key("Down")
@@ -576,6 +574,25 @@ test("in a narrow window, Ctrl+B opens the sidebar, and the arrow keys go throug
   v.key("Ctrl+B")
   v.key("Escape")
   assert.equal(v.state.sidebarShown, false)
+})
+
+test("in a wide window, Ctrl+B hides the sidebar and changes nothing else", () => {
+  const v = view("window", PLACES, "trip")
+  v.state.selectedId = "ferry"
+  v.taskOpen = true
+  const before = plain(v.state)
+  assert.deepEqual(plain(v.key("Ctrl+B")), {})
+  assert.deepEqual(plain(v.state), { ...before, sidebarHidden: true })
+  v.taskOpen = false
+  v.key("Alt+1")
+  assert.deepEqual([v.state.list, v.state.sidebarHidden], ["inbox", true])
+  // Narrow, it opens over the list, and hidden stays as it was.
+  v.narrow = true
+  v.key("Ctrl+B")
+  assert.deepEqual([v.state.sidebarShown, v.state.sidebarHidden], [true, true])
+  v.narrow = false
+  v.send({ type: "sidebar" })
+  assert.deepEqual([v.state.sidebarShown, v.state.sidebarHidden], [false, false])
 })
 
 test("Alt+Up and Alt+Down move the selected task, in a project also between headings", () => {
