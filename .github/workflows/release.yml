@@ -252,7 +252,7 @@ jobs:
             echo "::warning::The hub was not updated: it has API version $running, this release has $new. Let every device sync once, then update it by hand (README.md, 'Update the hub')."
           fi
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: steps.compare.outputs.deploy
         with:
           node-version: 22
