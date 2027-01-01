@@ -492,3 +492,53 @@ test("typed dates, in English and German", () => {
   }
   for (const [text, expected] of Object.entries(cases)) assert.equal(T.parseDate(text, TODAY), expected, text)
 })
+
+test("what is saved is always the text JSON.stringify makes", () => {
+  const text = (tasks, sync) => JSON.stringify({ version: 5, tasks, ...(sync ? { sync } : {}) }, null, 2) + "\n"
+  let tasks = [task({ id: "a", checklist: { i1: "x1024 Milk" } }), task({ id: "constructor", text: "Two\\n \"lines\"", description: "one\ntwo" }), task({ id: "c" })]
+  let sync = { device: "d", cursor: 0, stamps: { a: { text: "1" }, 9: {}, constructor: { text: "2" } }, pending: {}, gone: undefined, list: [], none: null, constructor: 1 }
+  const same = () => assert.equal(T.serialize(tasks, sync), text(tasks, sync))
+  same()
+  tasks = T.toggleStar(tasks, "constructor")
+  sync = { ...sync, cursor: 3, stamps: { ...sync.stamps, constructor: { text: "3" } }, pending: { constructor: true } }
+  same()
+  tasks = [tasks[2], tasks[0]]
+  same()
+  tasks = []
+  sync = { ...sync, stamps: {} }
+  same()
+  sync = null
+  same()
+  // More than are kept.
+  for (let n = 0; n < 3; n++) {
+    tasks = Array.from({ length: 200 }, (_, i) => task({ id: `n${n}-${i}` }))
+    same()
+    tasks = tasks.slice(0, 2)
+    same()
+  }
+})
+
+test("a search finds what a task says now, also after many others are gone", () => {
+  const found = (tasks, query) => plain(T.searchSections(tasks, TODAY, query)).flatMap((s) => s.tasks.map((t) => t.id))
+  for (let n = 0; n < 5; n++) {
+    const tasks = Array.from({ length: 200 }, (_, i) => task({ id: `t${i}`, text: `Round ${"abcdef"[n]}-`, description: `Number ${i}.` }))
+    assert.deepEqual(found(tasks, `round ${"abcdef"[n]}- 177.`), ["t177"])
+    assert.deepEqual(found(tasks, `round ${"abcdef"[n + 1]}-`), [])
+    assert.deepEqual(found(tasks.slice(0, 1), "number"), ["t0"])
+  }
+  assert.ok(Object.keys(T.folded).length <= 300)
+})
+
+test("done tasks are under their own day when a clock set back repeats midnight", () => {
+  process.env.TZ = "America/St_Johns"
+  try {
+    const at = (iso) => new Date(iso).getTime()
+    // At 00:01 on 1 November 2009, it was 23:01 on 31 October again.
+    const times = ["2009-11-01T12:00Z", "2009-11-01T03:45Z", "2009-11-01T03:15Z", "2009-11-01T02:30:30Z", "2009-11-01T01:00Z", "2009-10-31T15:00Z"].map(at)
+    const sections = T.doneSections(times.map((doneAt, i) => task({ id: `t${i}`, doneAt })), "2009-11-02")
+    for (const s of sections) for (const t of s.tasks) assert.equal(s.key, T.dateKey(new Date(t.doneAt)))
+    assert.deepEqual(plain(sections).map((s) => s.tasks.length), [2, 1, 1, 2])
+  } finally {
+    process.env.TZ = "Europe/Berlin"
+  }
+})

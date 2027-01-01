@@ -72,8 +72,16 @@ function keyBetween(before, after, now) {
 
 function byId(tasks) {
   var out = {}
-  tasks.forEach(function(t) { out[t.id] = t })
+  for (var i = 0; i < tasks.length; i++) out[tasks[i].id] = tasks[i]
   return out
+}
+
+// The areas, projects, and headings by id: what parentOf and placeOf need.
+// Made once for a list (Tasks.once): every row on the screen asks.
+var lastContainers = {}
+
+function containers(tasks) {
+  return Tasks.once(lastContainers, tasks, "", function() { return byId(tasks.filter(function(t) { return t.kind !== null })) })
 }
 
 // What a task or container is in, or null.
@@ -85,6 +93,7 @@ function parentOf(ids, t) {
 }
 
 // The area or project a task is in, past its heading, or null.
+// ids: containers, or all tasks by id.
 function placeOf(ids, t) {
   var parent = parentOf(ids, t)
   return parent && parent.kind === "heading" ? parentOf(ids, parent) : parent
@@ -98,7 +107,13 @@ function ofKind(tasks, kind) {
 // without an area, then each area with its projects.
 //   [{ task, inArea: whether it is a project in an area }]
 function places(tasks) {
-  var ids = byId(tasks)
+  return Tasks.once(lastPlaces, tasks, "", function() { return makePlaces(tasks) })
+}
+
+var lastPlaces = {}
+
+function makePlaces(tasks) {
+  var ids = containers(tasks)
   var projects = ofKind(tasks, "project")
   var within = function(area) {
     return projects.filter(function(p) { return parentOf(ids, p) === area }).map(function(p) { return { task: p, inArea: area !== null } })
@@ -108,9 +123,9 @@ function places(tasks) {
 
 // { done, total } of the tasks in a project.
 function progressOf(tasks, id) {
-  var ids = byId(tasks)
-  var all = tasks.filter(function(t) { var place = t.kind === null && placeOf(ids, t); return !!place && place.id === id })
-  return { done: all.filter(function(t) { return t.doneAt !== null }).length, total: all.length }
+  // What a day changes does not matter here: any day's will do.
+  var all = lastSorted.tasks === tasks ? lastSorted.made : sorted(tasks, "")
+  return all.progress[id] || { done: 0, total: 0 }
 }
 
 // Open tasks in a project, also under its headings.
@@ -131,17 +146,39 @@ function viewOf(ids, t, today) {
   return placeOf(ids, t) ? "anytime" : "inbox"
 }
 
+// Every task put where it belongs, in one go: after a change the sidebar asks
+// for all of it, and the list shown for its part.
+//   views     the tasks in each of VIEWS
+//   progress  { done, total } by the id of the area or project
+function sorted(tasks, today) {
+  return Tasks.once(lastSorted, tasks, today, function() {
+    var ids = containers(tasks)
+    var out = { views: { "": [] }, progress: Object.create(null) }
+    VIEWS.forEach(function(v) { out.views[v] = [] })
+    for (var i = 0; i < tasks.length; i++) {
+      var t = tasks[i]
+      out.views[viewOf(ids, t, today)].push(t)
+      var place = t.kind === null && t.parent !== null ? placeOf(ids, t) : null
+      if (!place) continue
+      var progress = out.progress[place.id] || (out.progress[place.id] = { done: 0, total: 0 })
+      progress.total++
+      if (t.doneAt !== null) progress.done++
+    }
+    return out
+  })
+}
+
+var lastSorted = {}
+
 // How many tasks are in each of VIEWS and, by id, in each area and project.
 function counts(tasks, today) {
-  var ids = byId(tasks)
+  var all = sorted(tasks, today)
   var out = {}
-  VIEWS.forEach(function(v) { out[v] = 0 })
-  tasks.forEach(function(t) {
-    var view = viewOf(ids, t, today)
-    if (view) out[view]++
-    var place = t.kind === null && t.doneAt === null ? placeOf(ids, t) : null
-    if (place) out[place.id] = (out[place.id] || 0) + 1
-  })
+  VIEWS.forEach(function(v) { out[v] = all.views[v].length })
+  for (var id in all.progress) {
+    var open = all.progress[id].total - all.progress[id].done
+    if (open > 0) out[id] = open
+  }
   return out
 }
 
@@ -162,8 +199,8 @@ function focusOrder(today) {
 // day, for a heading or a place also place: its id. title is "" where there is
 // nothing to say. Only Upcoming and headings have empty sections.
 function sections(tasks, view, today) {
-  var ids = byId(tasks)
-  var inView = function() { return tasks.filter(function(t) { return viewOf(ids, t, today) === view }) }
+  var ids = containers(tasks)
+  var inView = function() { return sorted(tasks, today).views[view].slice() }
   var one = function(list) { return list.length > 0 ? [{ key: view, title: "", tasks: list }] : [] }
   if (view === "done") return Tasks.doneSections(tasks, today)
   if (view === "focus") return one(inView().sort(focusOrder(today)))
@@ -171,9 +208,16 @@ function sections(tasks, view, today) {
   if (view === "upcoming") return upcoming(inView(), today)
   if (view === "anytime") return anytime(ids, tasks, inView())
   var place = Object.prototype.hasOwnProperty.call(ids, view) ? ids[view] : null
-  if (!place || place.kind === null) return []
-  var open = tasks.filter(function(t) { return t.doneAt === null }).sort(byOrder)
-  var within = function(parent, kind) { return open.filter(function(t) { return t.kind === kind && parentOf(ids, t) === parent }) }
+  if (!place) return []
+  var under = Object.create(null)
+  tasks.forEach(function(t) {
+    if (t.doneAt !== null || t.parent === null) return
+    if (under[t.parent]) under[t.parent].push(t)
+    else under[t.parent] = [t]
+  })
+  var within = function(parent, kind) {
+    return (under[parent.id] || []).filter(function(t) { return t.kind === kind && parentOf(ids, t) === parent }).sort(byOrder)
+  }
   if (place.kind === "area") {
     var projects = within(place, "project")
     return (projects.length > 0 ? [{ key: "projects", title: "Projects", tasks: projects }] : []).concat(one(within(place, null)))
@@ -185,15 +229,19 @@ function sections(tasks, view, today) {
 function upcoming(list, today) {
   list.sort(Tasks.inOrder(today))
   var out = []
+  var days = {}
   for (var n = 1; n <= 7; n++) {
     var day = Tasks.addDays(today, n)
-    out.push({ key: day, title: n === 1 ? "Tomorrow" : Tasks.WEEKDAYS_LONG[Tasks.parseDateKey(day).getDay()], day: day,
-      tasks: list.filter(function(t) { return Tasks.plannedDay(t) === day }) })
+    days[day] = { key: day, title: n === 1 ? "Tomorrow" : Tasks.WEEKDAYS_LONG[Tasks.parseDateKey(day).getDay()], day: day, tasks: [] }
+    out.push(days[day])
   }
   var last = Tasks.addDays(today, 7)
   list.forEach(function(t) {
     var planned = Tasks.plannedDay(t)
-    if (planned <= last) return
+    if (planned <= last) {
+      if (days[planned]) days[planned].tasks.push(t)
+      return
+    }
     var month = planned.substring(0, 7)
     if (out[out.length - 1].key !== month) {
       var title = Tasks.MONTHS_LONG[Number(month.substring(5)) - 1] + (month.substring(0, 4) === today.substring(0, 4) ? "" : " " + month.substring(0, 4))
@@ -207,12 +255,25 @@ function upcoming(list, today) {
 // By area and project, in the order of the sidebar, a project's headings one
 // after the other. Tasks in a project that is done come last.
 function anytime(ids, tasks, list) {
-  var headings = ofKind(tasks, "heading")
-  var under = function(t) { return headings.indexOf(parentOf(ids, t)) }
-  list.sort(function(a, b) { return under(a) - under(b) || byOrder(a, b) })
   var all = places(tasks).map(function(p) { return p.task }).concat(tasks.filter(function(t) { return t.kind === "project" && t.doneAt !== null }))
+  // What is in each place without a heading, then heading by heading.
+  var within = Object.create(null)
+  var add = function(t) {
+    var place = placeOf(ids, t).id
+    if (within[place]) within[place].push(t)
+    else within[place] = [t]
+  }
+  var under = Object.create(null)
+  var headings = ofKind(tasks, "heading")
+  headings.forEach(function(h) { under[h.id] = [] })
+  list.sort(byOrder).forEach(function(t) {
+    var heading = under[parentOf(ids, t).id]
+    if (heading) heading.push(t)
+    else add(t)
+  })
+  headings.forEach(function(h) { under[h.id].forEach(add) })
   return all.map(function(place) {
-    return { key: place.id, title: place.text, tasks: list.filter(function(t) { return placeOf(ids, t) === place }), place: place.id }
+    return { key: place.id, title: place.text, tasks: within[place.id] || [], place: place.id }
   }).filter(function(s) { return s.tasks.length > 0 })
 }
 
@@ -361,7 +422,7 @@ function plan(tasks, id, day, today) {
 // Finishes a project with the open tasks in it. They don't repeat any more:
 // the next ones would be in a project that is done.
 function finishProject(tasks, id, now) {
-  var ids = byId(tasks)
+  var ids = containers(tasks)
   if (!ids[id] || ids[id].kind !== "project" || ids[id].doneAt !== null) return tasks
   return tasks.map(function(t) {
     var place = t.kind === null && t.doneAt === null ? placeOf(ids, t) : null
@@ -372,8 +433,8 @@ function finishProject(tasks, id, now) {
 // Deletes a task; a project with its headings and tasks; a heading or an area
 // without what is in it: that moves up to the project, or out of the area.
 function remove(tasks, id) {
-  var ids = byId(tasks)
-  var gone = ids[id]
+  var ids = containers(tasks)
+  var gone = Tasks.findTask(tasks, id)
   if (!gone) return tasks
   if (gone.kind === "project") {
     return tasks.filter(function(t) {
@@ -389,7 +450,7 @@ function remove(tasks, id) {
 
 // Deletes the done tasks and projects, and the headings of those projects.
 function clearDone(tasks) {
-  var ids = byId(tasks)
+  var ids = containers(tasks)
   return tasks.filter(function(t) {
     var project = t.kind === "heading" ? parentOf(ids, t) : null
     return t.doneAt === null && (!project || project.doneAt === null)

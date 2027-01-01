@@ -14,7 +14,7 @@ Item {
 
   // The TaskView it belongs to, which has the state, the store, and the colors.
   required property var view
-  readonly property var tasks: view.store ? view.store.tasks : []
+  readonly property var tasks: view.tasks
   readonly property var counts: view.store ? view.store.counts : ({})
   readonly property string marked: view.ui.searching ? "" : List.markedList(view.list, tasks)
   readonly property alias newButton: newRow
@@ -34,6 +34,7 @@ Item {
   onMarkedChanged: Qt.callLater(reveal)
 
   function arrange() {
+    for (var i = 0; i < placeRows.count; i++) if (placeRows.itemAt(i)) placeRows.itemAt(i).refresh()
     if (draggedKey === "") model.show(places.map(function(p) { return p.task.id }))
   }
 
@@ -180,12 +181,24 @@ Item {
             id: place
             required property int index
             required property string key
-            readonly property var entry: sidebar.byKey[key] || null
+            property var entry: null
             readonly property var task: entry ? entry.task : null
             readonly property bool isArea: !!task && task.kind === "area"
             readonly property bool open: !!task && task.doneAt === null
             readonly property var progress: task && !isArea ? Places.progressOf(sidebar.tasks, key) : ({ done: 0, total: 0 })
             readonly property var due: task && !isArea ? Tasks.dueInfo(task.due, sidebar.view.store.today) : ({ label: "", state: "" })
+
+            onKeyChanged: {
+              sidebar.view.reused(place)
+              refresh()
+            }
+            Component.onCompleted: refresh()
+
+            // Only what changed is worth showing again.
+            function refresh() {
+              var next = sidebar.byKey[key] || null
+              if (!next || !entry || next.task !== entry.task || next.inArea !== entry.inArea || next.folded !== entry.folded) entry = next
+            }
 
             width: column.width
             // An area has some room above it.
@@ -253,8 +266,8 @@ Item {
                   var y = grip.mapToItem(column, mouse.x, mouse.y).y
                   var above = placeRows.itemAt(place.index - 1)
                   var below = placeRows.itemAt(place.index + 1)
-                  if (above && y < above.y + above.height / 2) model.move(place.index, place.index - 1, 1)
-                  else if (below && y > below.y + below.height / 2) model.move(place.index, place.index + 1, 1)
+                  if (above && y < above.y + above.height / 2) model.shift(place.index, place.index - 1)
+                  else if (below && y > below.y + below.height / 2) model.shift(place.index, place.index + 1)
                 }
                 onReleased: {
                   sidebar.draggedKey = ""

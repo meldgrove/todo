@@ -1,0 +1,23 @@
+#!/bin/bash
+# Times the app in the headless desktop of dev/ (README.md, "Development"):
+#   docker exec CONTAINER act SOURCE/dev/bench/run PLUGIN TASKS-FILE
+# PLUGIN: the directory with the version of To Do to time. TASKS-FILE: from
+# tasks.mjs. BENCH_ONLY: only actions whose name fits this pattern. Prints JSON.
+set -euo pipefail
+here=$(dirname "$(readlink -f "$0")")
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+cp -R "$OMARCHY_PATH/shell/Commons" "$OMARCHY_PATH/shell/Ui" "$work/"
+mkdir -p "$work/todo" "$work/state/omarchy-todo"
+cp -R "$1"/*.qml "$1"/*.js "$1/sync" "$1/manifest.json" "$1/update" "$work/todo/"
+cp "$here/shell.qml" "$work/"
+cp "$2" "$work/state/omarchy-todo/tasks.json"
+log=$work/log
+XDG_STATE_HOME="$work/state" DO_NOT_TRACK=1 timeout "${BENCH_TIMEOUT:-110}" quickshell -n -p "$work" >"$log" 2>&1 || true
+result=$(sed -n 's/.*BENCH {/{/p' "$log")
+if [[ -z $result ]]; then
+  cat "$log" >&2
+  exit 1
+fi
+grep -E "WARN|ERROR" "$log" | sort | uniq -c | head -"${BENCH_WARNINGS:-5}" >&2 || true
+echo "$result"

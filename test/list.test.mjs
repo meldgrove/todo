@@ -539,6 +539,14 @@ test("an area shows its projects, then its tasks; a project its headings, also e
   assert.equal(L.shownList("gone", PLACES), "focus")
 })
 
+test("every row has its own key, also in an area named like a section", () => {
+  const tasks = [task({ id: "projects", text: "Work", kind: "area" }), task({ id: "site", text: "Site", kind: "project", parent: "projects" }), task({ id: "header", text: "Call", parent: "projects" })]
+  const v = view("window", tasks, "projects")
+  assert.deepEqual(v.shows(), ["Projects:", "site", "Tasks:", "header"])
+  const keys = v.rows().map((r) => r.key)
+  assert.equal(new Set(keys).size, keys.length)
+})
+
 test("the sidebar's lists are reached one after the other, folded projects are not", () => {
   const v = view("window", PLACES, "someday")
   const down = () => { v.key("Alt+Shift+Down"); return v.state.list }

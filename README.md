@@ -473,7 +473,13 @@ Tests: `node --test test/*.test.mjs`, and in `hub/` after `npm ci`: `npm test`.
   box.
 - `AnchoredPopup.qml`: the base of `DatePicker.qml` and `Chooser.qml` (menus,
   names, and where to move a task).
-- `KeyedModel.qml`: keeps the rows of a list when it changes.
+- `KeyedModel.qml`: keeps the rows of a list when it changes. `TaskList.qml`
+  gives it only the rows in sight, so a list of thousands is as fast as a
+  short one.
+- A tasks list never changes, a change makes a new one, and so do its tasks.
+  That is why `tasks.js`, `places.js`, and `list.js` keep what they worked out
+  for a list (`once`) and the saved text of each task. Nobody may change a
+  list or a task in place.
 - `TaskStore.qml`: loading and saving. `TextBox.qml`: the text field for
   titles and descriptions.
 - `ErrorReports.qml`, `sentry.js`: error reports to Sentry (no SDK exists
@@ -509,6 +515,13 @@ docker exec todo-dev act reload    # after a code change
 
 `DEMO=1` starts with demo tasks. Error reports from the container go to
 Sentry with environment `development`; add `-e DO_NOT_TRACK=1` to send none.
+`dev/bench/run` times what people do in the app, with a list of any size:
+
+```bash
+node dev/bench/tasks.mjs 2000 sync > dev/out/2000.json
+docker exec todo-dev act /plugin/dev/bench/run /plugin /out/2000.json
+```
+
 `dev/act` lists all commands. Hyprland ignores shortcuts from virtual
 keyboards, so test a shortcut by running its command. The container installs
 a copy without `.git`, so To Do offers no updates there, and the window's

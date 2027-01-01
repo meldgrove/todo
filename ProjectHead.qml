@@ -15,7 +15,7 @@ ColumnLayout {
   readonly property var entry: view.place
   readonly property var project: entry && entry.kind === "project" && !view.ui.searching ? entry : null
   readonly property bool done: !!project && project.doneAt !== null
-  readonly property var progress: project ? Places.progressOf(view.store.tasks, project.id) : ({ done: 0, total: 0 })
+  readonly property var progress: project ? Places.progressOf(view.tasks, project.id) : ({ done: 0, total: 0 })
   readonly property var due: project ? Tasks.dueInfo(project.due, view.store.today) : ({ label: "", state: "" })
 
   // From 0 to 1.

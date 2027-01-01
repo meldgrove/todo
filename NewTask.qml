@@ -13,7 +13,7 @@ ColumnLayout {
 
   // The TaskView it belongs to, which has the state, the store, and the colors.
   required property var view
-  readonly property var tasks: view.store ? view.store.tasks : []
+  readonly property var tasks: view.tasks
   readonly property string today: view.store ? view.store.today : ""
   // With what the list shown sets.
   readonly property var draft: List.typedTask(view.ui, view.surface, tasks, today)

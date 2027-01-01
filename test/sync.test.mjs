@@ -486,3 +486,17 @@ test("devices that edit and sync at random always end up equal", () => {
     }
   }
 })
+
+test("a stamp that is none is refused, whichever field has it", () => {
+  const tasks = T.addTask([], { text: "Milk" }, NOW, 0)
+  const sync = plain(S.start(tasks, "phone000"))
+  const id = tasks[0].id
+  assert.ok(S.readState(sync, tasks))
+  for (const field of Object.keys(sync.stamps[id])) {
+    for (const bad of ["", null, 5, "never"]) {
+      const raw = plain(sync)
+      raw.stamps[id][field] = bad
+      assert.equal(S.readState(raw, tasks), null, `${field}: ${bad}`)
+    }
+  }
+})
