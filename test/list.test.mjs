@@ -852,3 +852,16 @@ test("without a place, a typed task goes to the Inbox only without a day and a s
   assert.equal(v.choices()[0], "No list")
   assert.equal(L.chooserTitle(v.state.chooser, v.store.tasks), "Add to")
 })
+
+test("the list and the choices for the typed task come back after the shell loads To Do anew", () => {
+  const state = { ...plain(L.initial()), list: "upcoming", folded: ["x"], describing: true, newStart: "someday", newDue: TODAY, newStarred: true,
+    selectedId: "u", searching: true, asking: { action: "delete", target: "u" }, chooser: { mode: "new" } }
+  const back = plain(L.restored(JSON.parse(JSON.stringify(L.kept(state)))))
+  assert.deepEqual(back, { ...plain(L.initial()), list: "upcoming", folded: ["x"], describing: true, newStart: "someday", newDue: TODAY, newStarred: true })
+})
+
+test("what another version kept and this one does not know is left out", () => {
+  assert.deepEqual(plain(L.restored(undefined)), plain(L.initial()))
+  const back = plain(L.restored({ list: 3, folded: "x", describing: "yes", newStart: 5, newParent: "p", newDue: null, later: 1 }))
+  assert.deepEqual(back, { ...plain(L.initial()), newParent: "p" })
+})

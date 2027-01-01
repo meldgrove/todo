@@ -67,6 +67,7 @@ Item {
   // on another workspace, as the app launcher does for other apps.
   function showWindow() {
     var toplevel = appWindow.visible ? windowToplevel() : null
+    session.opened()
     if (toplevel) toplevel.activate()
     else appWindow.visible = true
     Qt.callLater(appView.focusInput)
@@ -113,6 +114,13 @@ Item {
   }
 
   Updater { id: updater }
+
+  Session {
+    id: session
+    store: store
+    window: appWindow
+    views: ({ window: appView, dropdown: dropView })
+  }
 
   Ui.OverlayWindow {
     id: dropdown

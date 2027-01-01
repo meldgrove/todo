@@ -35,18 +35,29 @@ class TodoApp : Application() {
         })
     }
 
-    /** A change made by the person. done: gets the tasks before and after, once they are saved, unless nothing changed. */
-    fun edit(change: (List<Task>) -> List<Task>, done: (List<Task>, List<Task>) -> Unit) {
+    /**
+     * A change made by the person. done: gets the tasks before and after, once they are saved, unless nothing changed. failed: it could not be
+     * saved, so the list is as before.
+     */
+    fun edit(change: (List<Task>) -> List<Task>, failed: () -> Unit = {}, done: (List<Task>, List<Task>) -> Unit) {
         scope.launch {
             store.load()
             val before = store.list.value.tasks
-            if (!store.edit(change)) return@launch
-            sync.changed()
-            done(before, store.list.value.tasks)
+            when (store.edit(change)) {
+                Update.NOTHING -> {}
+                Update.FAILED -> failed()
+                Update.SAVED -> {
+                    sync.changed()
+                    done(before, store.list.value.tasks)
+                }
+            }
         }
     }
 
     fun edit(change: (List<Task>) -> List<Task>) = edit(change) { _, _ -> }
+
+    /** For what is typed: the field has to keep it when it could not be saved. */
+    fun editText(failed: () -> Unit, change: (List<Task>) -> List<Task>) = edit(change, failed) { _, _ -> }
 
     /** Adds each line as an item. */
     fun addItems(id: String, text: String) = edit { it.addItems(id, text, System.currentTimeMillis(), Math.random(), store.list.value.removedItems(id)) }
@@ -55,7 +66,7 @@ class TodoApp : Application() {
     fun setDone(ids: List<String>, done: Boolean, then: (List<Task>, List<Task>) -> Unit) = edit({ tasks ->
         val deleted = store.list.value.sync?.deleted?.keys.orEmpty()
         ids.fold(tasks) { list, id -> list.setDone(id, done, System.currentTimeMillis(), deleted) }
-    }, then)
+    }, done = then)
 
     /** The app is on the screen: connected all the time. */
     fun opened() {

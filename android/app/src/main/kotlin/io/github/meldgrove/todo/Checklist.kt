@@ -115,7 +115,7 @@ fun Checklist(app: TodoApp, task: Task, modifier: Modifier = Modifier) {
 
 @Composable
 private fun ItemRow(app: TodoApp, task: String, item: Item, onEnter: () -> Unit, modifier: Modifier, move: (Int) -> Unit, handle: Modifier) {
-    val draft = rememberDraft(item.id, item.text, ::cleanItem, needsText = true) { text -> app.edit { it.editItem(task, item.id, text) } }
+    val draft = rememberDraft(item.id, item.text, ::cleanItem, needsText = true) { text, failed -> app.editText(failed) { it.editItem(task, item.id, text) } }
     var focused by remember { mutableStateOf(false) }
     val up = stringResource(R.string.move_up)
     val down = stringResource(R.string.move_down)

@@ -41,6 +41,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -85,7 +86,7 @@ fun Sheets(app: TodoApp, home: Home, places: Places, today: LocalDate) {
     val close = { home.sheet = null }
     when (val sheet = home.sheet) {
         null -> Unit
-        Sheet.Add -> AddSheet(home, places, today, close)
+        Sheet.Add -> key(home.refused) { AddSheet(home, places, today, close) }
         is Sheet.Day -> {
             val tasks = sheet.ids.mapNotNull { places[it] }
             val one = tasks.singleOrNull()

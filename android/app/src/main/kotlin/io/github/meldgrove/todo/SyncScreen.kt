@@ -51,6 +51,7 @@ import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
+import java.io.IOException
 import kotlinx.coroutines.launch
 
 @StringRes
@@ -85,6 +86,8 @@ fun SyncScreen(app: TodoApp, onBack: () -> Unit) {
                 request()
             } catch (e: HubException) {
                 problem = message(e.problem)
+            } catch (_: IOException) {
+                problem = R.string.not_saved
             } finally {
                 busy = false
             }

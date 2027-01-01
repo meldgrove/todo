@@ -267,7 +267,7 @@ private fun Header(app: TodoApp, home: Home, places: Places, today: LocalDate) {
         if (place?.kind == Kind.PROJECT) {
             val about = listOfNotNull(places.parentOf(place)?.text, if (place.open) place.dueDate?.let { dueLabel(it, today) } else stringResource(R.string.done))
             if (about.isNotEmpty()) Text(about.joinToString(" · "), Modifier.padding(start = 60.dp, end = 20.dp), color = if (place.open && place.dueDate?.let { it < today } == true) colors.error else colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-            val notes = rememberDraft(place.id, place.description, ::cleanDescription) { text -> app.edit { it.edit(place.id, description = text) } }
+            val notes = rememberDraft(place.id, place.description, ::cleanDescription) { text, failed -> app.editText(failed) { it.edit(place.id, description = text) } }
             Box(Modifier.padding(start = 44.dp)) { Description(notes, place.description) }
         }
     }

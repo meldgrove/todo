@@ -40,7 +40,11 @@ Item {
 
   // The row of an area or project, or null.
   function rowFor(id) {
-    for (var i = 0; i < placeRows.count; i++) if (placeRows.itemAt(i).key === id) return placeRows.itemAt(i)
+    for (var i = 0; i < placeRows.count; i++) {
+      // null while the rows are being made.
+      var row = placeRows.itemAt(i)
+      if (row && row.key === id) return row
+    }
     return null
   }
 

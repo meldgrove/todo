@@ -225,7 +225,7 @@ FocusScope {
             case "refused": return "This device was removed from the hub. Its tasks are still here. Stop syncing, then join again with a link from another device."
             case "outdated": return "This device and the hub have different versions of To Do. Update both; then sync goes on."
             case "online": return waiting > 0 ? count + " on the way." : "Everything is synced."
-            default: return "Offline." + (waiting > 0 ? " " + count + " sent once there is a connection." : "")
+            default: return box.client.broken ? box.client.needsNode : "Offline." + (waiting > 0 ? " " + count + " sent once there is a connection." : "")
             }
           }
         }

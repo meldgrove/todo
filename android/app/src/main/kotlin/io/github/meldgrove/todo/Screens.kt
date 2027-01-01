@@ -92,8 +92,9 @@ private val WIDE = 700.dp
 @Composable
 fun Screens(app: TodoApp) {
     var screen by rememberSaveable { mutableStateOf("") }
-    val list by app.store.list.collectAsStateWithLifecycle()
+    // Before the list, which is set first: loaded with the list from before would look as if everything was deleted.
     val loaded by app.store.loaded.collectAsStateWithLifecycle()
+    val list by app.store.list.collectAsStateWithLifecycle()
     val error by app.store.error.collectAsStateWithLifecycle()
     val status by app.sync.status.collectAsStateWithLifecycle()
     val shared by app.shared.collectAsStateWithLifecycle()
@@ -103,11 +104,9 @@ fun Screens(app: TodoApp) {
     if (!loaded) return
     LaunchedEffect(places) { home.check(places) }
     LaunchedEffect(shared) {
-        home.draft = shared ?: return@LaunchedEffect
+        home.take(shared ?: return@LaunchedEffect)
         app.shared.value = null
         screen = ""
-        home.close()
-        home.sheet = Sheet.Add
     }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(LocalPalette.current.side)) {

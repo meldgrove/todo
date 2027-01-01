@@ -34,7 +34,8 @@ export class Device {
       const after = await this.files.update(change)
       this.sync = after.sync
       if (thenPush) this.push(after)
-    }).catch(this.onError)
+    // Not waited for: what it does may wait for this step (stop).
+    }).catch((error) => { this.onError(error) })
     return this.queue
   }
 

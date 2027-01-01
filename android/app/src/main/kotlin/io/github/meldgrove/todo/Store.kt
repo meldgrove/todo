@@ -11,6 +11,9 @@ import kotlinx.coroutines.flow.asStateFlow
 
 enum class StoreError { UNREADABLE, NOT_SAVED }
 
+/** What became of a change. NOTHING: it changes nothing. */
+enum class Update { NOTHING, SAVED, FAILED }
+
 /** The task list and its file. Everything that changes it runs on one thread (TodoApp.scope). */
 class Store(context: Context) {
     private val file = AtomicFile(File(context.filesDir, "tasks.json"))
@@ -40,21 +43,21 @@ class Store(context: Context) {
         read.value = true
     }
 
-    /** A change made by the person. Returns whether anything changed. */
+    /** A change made by the person. */
     fun edit(change: (List<Task>) -> List<Task>) = update { now ->
         val tasks = change(now.tasks)
         if (tasks === now.tasks) now else TaskList(tasks, now.sync?.changed(now.tasks, tasks, System.currentTimeMillis()))
     }
 
-    fun update(change: (TaskList) -> TaskList): Boolean {
+    fun update(change: (TaskList) -> TaskList): Update {
         load()
-        if (problem.value == StoreError.UNREADABLE) return false
+        if (problem.value == StoreError.UNREADABLE) return Update.FAILED
         val before = current.value
         val after = change(before)
-        if (after == before) return false
-        if (!write(after)) return false
+        if (after == before) return Update.NOTHING
+        if (!write(after)) return Update.FAILED
         current.value = after
-        return true
+        return Update.SAVED
     }
 
     /** A copy of the list as it was before sync, once. */

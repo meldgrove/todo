@@ -109,6 +109,29 @@
 
 var TITLES = { inbox: "Inbox", focus: "Focus", upcoming: "Upcoming", anytime: "Anytime", someday: "Someday", done: "Done" }
 
+// What is left of the state when the shell loads To Do anew: the list shown, and
+// what was chosen for the typed task (Session.qml).
+var KEPT = ["list", "folded", "describing", "newStart", "newParent", "newDue", "newRepeat", "newStarred"]
+
+function kept(state) {
+  var out = {}
+  KEPT.forEach(function(f) { out[f] = state[f] })
+  return out
+}
+
+// The state to go on with. Another version of To Do may have kept it, so what
+// is not as here is left out.
+function restored(was) {
+  var state = initial()
+  KEPT.forEach(function(f) {
+    var value = was ? was[f] : undefined
+    var fits = Array.isArray(state[f]) ? Array.isArray(value)
+      : state[f] === null ? value === null || typeof value === "string" : typeof value === typeof state[f]
+    if (fits) state[f] = value
+  })
+  return state
+}
+
 function initial() {
   return {
     list: "focus",
