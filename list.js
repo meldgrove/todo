@@ -156,7 +156,28 @@ function listTitle(list, tasks) {
 //     place: the id of the area or project
 //   { kind: "heading", key: its id, task, count }
 //   { kind: "task", key: its id, task }, also for areas and projects
+//
+// Made once while nothing it depends on changes: a view shows them, and the
+// rules look at them again after a change. Nobody may change them.
 function shownRows(shown, tasks, today) {
+  var same = function(r) {
+    return r.tasks === tasks && r.today === today && r.surface === shown.surface && r.list === shown.list
+      && r.searching === shown.searching && r.query === shown.query
+  }
+  var kept = lastRows.find(same)
+  if (!kept) {
+    kept = { tasks: tasks, today: today, surface: shown.surface, list: shown.list, searching: shown.searching, query: shown.query,
+      rows: makeRows(shown, tasks, today) }
+    // One for the window and one for the drop-down.
+    lastRows = [kept, lastRows[0]].filter(Boolean)
+  }
+  return kept.rows
+}
+
+var lastRows = []
+
+function makeRows(shown, tasks, today) {
+  var ids = Places.containers(tasks)
   var sections
   if (shown.searching) {
     sections = Tasks.searchSections(tasks, today, shown.query)
@@ -170,12 +191,13 @@ function shownRows(shown, tasks, today) {
   }
   var out = []
   sections.forEach(function(s) {
-    var heading = s.place ? Tasks.findTask(tasks, s.place) : null
+    var heading = s.place ? ids[s.place] : null
     if (heading && heading.kind === "heading") {
       out.push({ kind: "heading", key: heading.id, task: heading, count: s.tasks.length })
     } else if (s.title !== "" || out.length > 0) {
-      // The tasks of an area, after its projects.
-      out.push({ kind: "header", key: "header " + s.key, title: s.title || "Tasks", count: s.tasks.length, day: s.day || "", place: s.place || "" })
+      // Without a title: the tasks of an area, after its projects. Its key has
+      // no name, because the id of an area can be that of another section.
+      out.push({ kind: "header", key: s.title ? "header " + s.key : "header", title: s.title || "Tasks", count: s.tasks.length, day: s.day || "", place: s.place || "" })
     }
     s.tasks.forEach(function(t) { out.push({ kind: "task", key: t.id, task: t }) })
   })
@@ -206,7 +228,7 @@ function markedList(list, tasks) {
 
 // A place and what it is in, the outermost first.
 function pathTo(tasks, id) {
-  var ids = Places.byId(tasks)
+  var ids = Places.containers(tasks)
   var path = []
   for (var t = Object.prototype.hasOwnProperty.call(ids, id) ? ids[id] : null; t; t = Places.parentOf(ids, t)) path.unshift(t)
   return path
@@ -228,7 +250,7 @@ function placeLabel(tasks, id) {
 // The area or project to name next to a row, or "" where the list says it.
 function placeNote(row, shown, tasks) {
   if (!shown.searching && (!isView(shown.list) || shown.list === "anytime")) return ""
-  var place = Places.placeOf(Places.byId(tasks), row.task)
+  var place = Places.placeOf(Places.containers(tasks), row.task)
   return place ? place.text : ""
 }
 
@@ -268,7 +290,7 @@ function movable(shown, tasks) {
 // heading act on.
 function listAround(tasks, t) {
   if (t.kind !== "heading") return Places.SIDEBAR
-  var project = Places.parentOf(Places.byId(tasks), t)
+  var project = Places.parentOf(Places.containers(tasks), t)
   return project ? project.id : ""
 }
 
@@ -306,13 +328,19 @@ function moveChoices(chooser, tasks) {
       .concat(places.filter(function(p) { return p.task.kind === "area" }).map(function(p) { return choice(p.task, 0, tasks) }))
   }
   var none = t ? noPlace(t) : chooser.none
-  var ids = Places.byId(tasks)
-  var headings = Places.ofKind(tasks, "heading")
-  return places.reduce(function(out, p) {
+  var ids = Places.containers(tasks)
+  var headings = Object.create(null)
+  Places.ofKind(tasks, "heading").forEach(function(h) {
+    var project = Places.parentOf(ids, h)
+    if (project) headings[project.id] = (headings[project.id] || []).concat([h])
+  })
+  var out = [{ key: "", text: none, icon: none === "Inbox" ? "inbox" : "none", depth: 0, path: none }]
+  places.forEach(function(p) {
     var depth = p.inArea ? 1 : 0
-    return out.concat([choice(p.task, depth, tasks)],
-      headings.filter(function(h) { return Places.parentOf(ids, h) === p.task }).map(function(h) { return choice(h, depth + 1, tasks) }))
-  }, [{ key: "", text: none, icon: none === "Inbox" ? "inbox" : "none", depth: 0, path: none }])
+    out.push(choice(p.task, depth, tasks))
+    ;(headings[p.task.id] || []).forEach(function(h) { out.push(choice(h, depth + 1, tasks)) })
+  })
+  return out
 }
 
 function choice(t, depth, tasks) {
@@ -718,9 +746,10 @@ function changed(r, id, ctx) {
 // { text, list, id } about a task that is not in the list shown.
 function whereabouts(verb, id, ctx) {
   var tasks = ctx.store.tasks
-  var ids = Places.byId(tasks)
-  var place = Places.placeOf(ids, ids[id])
-  var list = place ? place.id : Places.viewOf(ids, ids[id], ctx.store.today)
+  var ids = Places.containers(tasks)
+  var task = Tasks.findTask(tasks, id)
+  var place = Places.placeOf(ids, task)
+  var list = place ? place.id : Places.viewOf(ids, task, ctx.store.today)
   return { text: verb + listTitle(list, tasks), list: ctx.surface === "window" ? list : "", id: id }
 }
 
@@ -851,7 +880,7 @@ function act(r, action, id, ctx) {
   var tasks = ctx.store.tasks
   var t = Tasks.findTask(tasks, id)
   if (action === "project" || action === "area" || action === "heading") {
-    var area = t && action === "project" ? (t.kind === "area" ? t : Places.parentOf(Places.byId(tasks), t)) : null
+    var area = t && action === "project" ? (t.kind === "area" ? t : Places.parentOf(Places.containers(tasks), t)) : null
     choose(r, { mode: "name", kind: action, parent: action === "heading" ? id : area ? area.id : "" })
     return true
   }
@@ -906,7 +935,7 @@ function questionFor(action, t, tasks) {
     var open = Places.openIn(tasks, t.id)
     return open === 0 ? "" : "Finish " + name + " with its " + (open === 1 ? "open task" : open + " open tasks") + "?"
   }
-  var ids = Places.byId(tasks)
+  var ids = Places.containers(tasks)
   var within = tasks.filter(function(o) { return Places.parentOf(ids, o) === t })
   if (within.length === 0) return ""
   if (t.kind === "area") return "Delete the area " + name + "? Its projects and tasks stay, without an area."
@@ -922,7 +951,7 @@ function doNow(r, action, id, ctx) {
   var store = ctx.store
   var t = Tasks.findTask(store.tasks, id)
   if (!t) return false
-  var area = Places.parentOf(Places.byId(store.tasks), t)
+  var area = Places.parentOf(Places.containers(store.tasks), t)
   var next = neighbour(ctx.rows, id)
   if (!(action === "delete" ? store.remove(id) : action === "finish" && t.kind !== null ? store.finishProject(id) : store.setDone(id, action === "finish"))) return false
   if (action === "delete" && s.list === id) setList(r, area ? area.id : "focus", ctx)

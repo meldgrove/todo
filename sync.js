@@ -40,6 +40,8 @@ var FIRST_FIELDS = ["text", "description", "due", "starred", "doneAt"]
 // Added since, with their value until somebody changes it.
 var ADDED = { start: null, repeat: null, kind: null, parent: null, order: null, focusOrder: null }
 var FIELDS = FIRST_FIELDS.concat(Object.keys(ADDED))
+var IS_FIELD = {}
+FIELDS.forEach(function(f) { IS_FIELD[f] = true })
 // Each checklist item is a field of its own, "item-" and its id. null: removed.
 var ITEM = /^item-[a-z0-9]{1,16}$/
 var STAMP = /^\d{13}-[0-9a-f]{4}-[a-z0-9]{8}$/
@@ -94,9 +96,7 @@ function outranks(a, b) {
 // ---- state ------------------------------------------------------------------
 
 function copy(map) {
-  var out = {}
-  for (var k in map) out[k] = map[k]
-  return out
+  return Object.assign({}, map)
 }
 
 function change(sync, fields) {
@@ -109,11 +109,19 @@ function has(map, key) {
   return Object.prototype.hasOwnProperty.call(map, key)
 }
 
-// The fields of these maps of fields, with the items in them.
+function byId(tasks) {
+  var out = Object.create(null)
+  for (var i = 0; i < tasks.length; i++) out[tasks[i].id] = tasks[i]
+  return out
+}
+
+// The fields of these maps of fields, with the items in them. Nobody may change
+// the list.
 function fieldsIn(maps) {
-  var names = {}
-  maps.forEach(function(map) { for (var f in map) if (ITEM.test(f)) names[f] = true })
-  return FIELDS.concat(Object.keys(names))
+  var names = null
+  for (var i = 0; i < maps.length; i++)
+    for (var f in maps[i]) if (IS_FIELD[f] !== true && ITEM.test(f)) (names = names || {})[f] = true
+  return names ? FIELDS.concat(Object.keys(names)) : FIELDS
 }
 
 // The checklist as fields.
@@ -204,6 +212,8 @@ function readState(raw, tasks) {
     if (stamps === undefined) {
       stamps = firstStamps(task)
       sync.pending[id] = true
+    } else if (isMap(stamps) && !sync.extra[id] && complete(task, stamps)) {
+      // As it should be: nothing to add or to look at closer.
     } else if (!isMap(stamps) || !FIRST_FIELDS.every(function(f) { return isStamp(stamps[f]) })) {
       return null
     } else {
@@ -230,6 +240,23 @@ function readState(raw, tasks) {
   return { tasks: list, sync: sync }
 }
 
+// Whether these are valid stamps for every field and item of the task, and for
+// nothing this version does not know.
+function complete(task, stamps) {
+  var fields = 0
+  // Most fields of a task have the same one.
+  var valid = NEVER
+  for (var f in stamps) {
+    if (stamps[f] !== valid && !isStamp(stamps[f])) return false
+    valid = stamps[f]
+    if (IS_FIELD[f] === true) fields++
+    else if (!ITEM.test(f)) return false
+  }
+  if (fields !== FIELDS.length) return false
+  for (var id in task.checklist) if (stamps["item-" + id] === undefined) return false
+  return true
+}
+
 // The task with the value an older version kept for field f, if any.
 function takeExtra(task, stamps, extra, f) {
   if (!extra[task.id] || !has(extra[task.id], f)) return task
@@ -252,14 +279,19 @@ function takeExtra(task, stamps, extra, f) {
 function changed(before, after, sync, now) {
   if (before === after) return sync
   var clock = nextStamp(sync.clock, now, sync.device)
-  var old = {}
-  before.forEach(function(t) { old[t.id] = t })
+  // Nearly all tasks are the same, at both ends of the lists.
+  var first = 0
+  while (first < before.length && first < after.length && before[first] === after[first]) first++
+  var same = 0
+  while (same < before.length - first && same < after.length - first
+    && before[before.length - 1 - same] === after[after.length - 1 - same]) same++
+  var old = byId(before.slice(first, before.length - same))
+  var left = byId(after.slice(first, after.length - same))
   var stamps = copy(sync.stamps)
   var pending = copy(sync.pending)
   var any = false
-  after.forEach(function(t) {
+  after.slice(first, after.length - same).forEach(function(t) {
     var was = old[t.id]
-    delete old[t.id]
     if (was === t) return
     var mine = was ? copy(stamps[t.id]) : {}
     var touched = false
@@ -273,15 +305,17 @@ function changed(before, after, sync, now) {
     pending[t.id] = true
     any = true
   })
-  var deleted = copy(sync.deleted)
-  var extra = copy(sync.extra)
-  for (var id in old) {
+  var gone = Object.keys(old).filter(function(id) { return !left[id] })
+  // The same maps while nothing is deleted.
+  var deleted = gone.length > 0 ? copy(sync.deleted) : sync.deleted
+  var extra = gone.length > 0 ? copy(sync.extra) : sync.extra
+  gone.forEach(function(id) {
     deleted[id] = clock
     pending[id] = true
     delete stamps[id]
     delete extra[id]
     any = true
-  }
+  })
   return any ? change(sync, { clock: clock, stamps: stamps, extra: extra, deleted: deleted, pending: pending }) : sync
 }
 

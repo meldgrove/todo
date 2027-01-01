@@ -24,6 +24,11 @@ FocusScope {
   property string surface: "window"
   readonly property bool inWindow: surface === "window"
   readonly property bool quickAdd: surface === "add"
+  // Whether somebody sees the view. One that nobody sees shows changes only once
+  // they pause, or when it opens, so it does not slow them down.
+  property bool live: true
+  // The tasks as the view shows them: the store's.
+  property var tasks: []
   // The list rules' state (list.js).
   property var ui: List.initial()
   // Where popups may open. Unset, it is the whole window.
@@ -47,13 +52,13 @@ FocusScope {
 
   // The list shown: one of Places.VIEWS, or the id of an area or a project,
   // which is then place.
-  readonly property string list: store ? List.shownList(ui.list, store.tasks) : "focus"
-  readonly property var place: store && !List.isView(list) ? List.placeAt(store.tasks, list) : null
+  readonly property string list: store ? List.shownList(ui.list, tasks) : "focus"
+  readonly property var place: store && !List.isView(list) ? List.placeAt(tasks, list) : null
   readonly property bool searching: ui.searching
   readonly property string query: searchInput.text
   // What the rows are of (List.shownRows).
   readonly property var shown: ({ surface: surface, list: list, searching: searching, query: query })
-  readonly property var rows: store && !quickAdd ? List.shownRows(shown, store.tasks, store.today) : []
+  readonly property var rows: store && !quickAdd ? List.shownRows(shown, tasks, store.today) : []
   // A task opened from the list replaces the list until Back or Esc.
   readonly property bool taskOpen: detail.task !== null
 
@@ -86,6 +91,27 @@ FocusScope {
                            ui.shortcutsShown ? shortcuts.implicitHeight : 0)
   // Also when the open task is deleted elsewhere.
   onTaskOpenChanged: if (!taskOpen) send({ type: "taskClosed" })
+
+  onStoreChanged: follow()
+  onLiveChanged: if (live) follow()
+
+  function follow() {
+    later.stop()
+    if (store && tasks !== store.tasks) tasks = store.tasks
+  }
+
+  Connections {
+    target: view.store
+    function onTasksChanged() {
+      if (view.live) view.follow()
+      else later.restart()
+    }
+  }
+  Timer {
+    id: later
+    interval: 500
+    onTriggered: view.follow()
+  }
 
   // Back to the list, ready to type a new task.
   function focusInput() {
@@ -127,7 +153,7 @@ FocusScope {
       newTask.description.text = ""
     }
     if (effects.clearSearch) searchInput.text = ""
-    if (effects.scrollTop) taskList.contentY = 0
+    if (effects.scrollTop) taskList.toTop()
     if (effects.picker) openPicker(effects.picker, anchor)
     if (effects.chooser) openChooser(anchor)
     if (effects.openTask) detail.show(effects.openTask)
@@ -146,7 +172,7 @@ FocusScope {
     else if (name === "search") searchInput.forceActiveFocus()
     else if (name === "shortcuts") shortcuts.forceActiveFocus()
     else if (name === "notes") {
-      taskList.contentY = 0
+      taskList.toTop()
       taskList.head.notes.focusText()
     } else if (name === "question") {
       // Finishing can be taken back, deleting can't.
@@ -204,13 +230,28 @@ FocusScope {
     return taskList.rowFor(id) || (sidebar.visible ? sidebar.rowFor(id) : null) || titleRow
   }
 
+  // An item of a list is used for another task, area, project, or heading. A
+  // press on it was not meant for that one, nor was a popup that hangs from it:
+  // the popup stays where it is.
+  function reused(item) {
+    item.enabled = false
+    item.enabled = true
+    ;[picker, chooser].forEach(function(popup) {
+      for (var i = popup.anchorItem; i; i = i.parent) {
+        if (i !== item) continue
+        popup.anchorItem = null
+        return
+      }
+    })
+  }
+
   // request: { target, field, current } from list.js.
   function openPicker(request, anchor) {
     picker.today = store.today
     picker.field = request.field
     // The project shown has its own button for it, at the top of the list.
     if (request.target === list) {
-      taskList.contentY = 0
+      taskList.toTop()
       anchor = taskList.head.dueButton
     }
     picker.anchorItem = anchor || (request.target === "" ? newTask.buttons[request.field] : anchorFor(request.target, request.field))
@@ -316,7 +357,7 @@ FocusScope {
             topPadding: Style.spacing.controlPaddingY
             bottomPadding: Style.spacing.controlPaddingY
             textFormat: Text.PlainText
-            text: view.searching ? "Search" : view.store ? List.listTitle(view.list, view.store.tasks) : ""
+            text: view.searching ? "Search" : view.store ? List.listTitle(view.list, view.tasks) : ""
             wrapMode: Text.Wrap
             maximumLineCount: 3
             elide: Text.ElideRight
@@ -430,7 +471,7 @@ FocusScope {
         font.pixelSize: Style.font.body
         onTextEdited: {
           view.send({ type: "typed" })
-          taskList.contentY = 0
+          taskList.toTop()
         }
         // Before the field's own keys, so a shortcut never edits the text.
         Keys.onPressed: function(event) {
@@ -641,7 +682,7 @@ FocusScope {
     id: chooser
     parent: view
     boundsItem: view.popupBounds
-    tasks: view.store ? view.store.tasks : []
+    tasks: view.tasks
     icons: view.icons
     foreground: view.foreground
     surface: view.background

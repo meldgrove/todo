@@ -30,8 +30,8 @@ Rectangle {
   readonly property bool belowStart: view.list === "upcoming" && !view.searching && Tasks.plannedDay(task) === task.start
     && Tasks.daysBetween(view.store.today, task.start) <= 7
   readonly property bool selected: !!task && task.id === view.ui.selectedId
-  readonly property var progress: isProject ? Places.progressOf(view.store.tasks, task.id) : ({ done: 0, total: 0 })
-  readonly property string note: row ? List.placeNote(row, view.shown, view.store.tasks) : ""
+  readonly property var progress: isProject ? Places.progressOf(view.tasks, task.id) : ({ done: 0, total: 0 })
+  readonly property string note: row ? List.placeNote(row, view.shown, view.tasks) : ""
   // The note goes below the title where there is little room.
   readonly property bool tight: width < Style.space(480)
 
@@ -124,14 +124,16 @@ Rectangle {
           color: rowItem.view.background
         }
       }
-      ProgressRing {
+      Loader {
         anchors.fill: parent
-        visible: rowItem.isProject
-        progress: rowItem.progress.total > 0 ? rowItem.progress.done / rowItem.progress.total : 0
-        done: rowItem.done
-        color: rowItem.done || checkMouse.containsMouse ? rowItem.view.accent : rowItem.view.dim
-        background: rowItem.view.background
-        fontFamily: rowItem.view.fontFamily
+        active: rowItem.isProject
+        sourceComponent: ProgressRing {
+          progress: rowItem.progress.total > 0 ? rowItem.progress.done / rowItem.progress.total : 0
+          done: rowItem.done
+          color: rowItem.done || checkMouse.containsMouse ? rowItem.view.accent : rowItem.view.dim
+          background: rowItem.view.background
+          fontFamily: rowItem.view.fontFamily
+        }
       }
       Text {
         anchors.centerIn: parent

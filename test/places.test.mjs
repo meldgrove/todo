@@ -222,3 +222,19 @@ test("a project that is done keeps its order", () => {
   assert.equal(P.ordered(tasks, "trip"), false)
   assert.equal(drop(tasks, "trip", ["b", "a"], "b"), tasks)
 })
+
+test("counts and progress follow every change of the list", () => {
+  const tasks = list()
+  assert.deepEqual(plain(P.progressOf(tasks, "trip")), { done: 1, total: 5 })
+  const finished = T.update(tasks, "socks", { doneAt: NOW })
+  assert.deepEqual(plain(P.progressOf(finished, "trip")), { done: 2, total: 5 })
+  assert.equal(P.counts(finished, TODAY).trip, 3)
+  assert.equal(P.counts(finished, TODAY).done, 2)
+  // Another day, and the list from before.
+  assert.equal(P.counts(tasks, "2027-01-18").upcoming, 1)
+  assert.deepEqual(plain(P.progressOf(tasks, "trip")), { done: 1, total: 5 })
+  assert.equal(P.counts(tasks, TODAY).upcoming, 2)
+  // Whoever sorts what a list shows does not change the next answer.
+  P.sections(tasks, "inbox", TODAY)[0].tasks.reverse()
+  assert.deepEqual(ids(tasks, "inbox"), ["thought", "lost"])
+})

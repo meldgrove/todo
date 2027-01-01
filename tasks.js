@@ -61,10 +61,17 @@ function isStart(value) {
 }
 
 function isDateKey(value) {
-  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
+  if (typeof value !== "string") return false
+  if (knownDays[value] === true) return true
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
   var d = parseDateKey(value)
-  return d !== null && dateKey(d) === value
+  if (d === null || dateKey(d) !== value) return false
+  knownDays[value] = true
+  return true
 }
+
+// The days seen so far: many tasks have the same.
+var knownDays = Object.create(null)
 
 // Local midnight of a "YYYY-MM-DD" key, or null.
 function parseDateKey(key) {
@@ -577,14 +584,15 @@ function parseStore(text) {
   if (data.version === 3 && !data.sync) return { ok: false, tasks: [], error: "no sync state" }
   // Saving writes back only what was read, so a task that does not read back
   // exactly would be lost or changed: refuse the whole file instead.
+  var known = {}
+  TASK_FIELDS.forEach(function(f) { known[f] = true })
   var tasks = []
   var seen = {}
   for (var i = 0; i < data.tasks.length; i++) {
     var raw = data.tasks[i]
     var task = normalizeTask(raw)
-    if (task && data.version >= 4 && !Object.keys(raw).every(function(f) { return TASK_FIELDS.indexOf(f) >= 0 })) {
-      return { ok: false, tasks: [], error: "made by a newer version of To Do" }
-    }
+    if (task && data.version >= 4)
+      for (var f in raw) if (known[f] !== true) return { ok: false, tasks: [], error: "made by a newer version of To Do" }
     if (!task || seen[task.id] || !readsBack(raw, task)) {
       return { ok: false, tasks: [], error: "task " + (i + 1) + " is not valid" }
     }
@@ -610,10 +618,61 @@ function readsBack(raw, task) {
 }
 
 // sync: the state of sync, or null while it has never been turned on.
+//
+// The text is what JSON.stringify(file, null, 2) makes. But a save follows
+// every change, which leaves nearly all tasks, stamps, and maps of the state the
+// same objects: their texts are kept from the last time, and all are joined
+// only once.
 function serialize(tasks, sync) {
-  var file = { version: FORMAT_VERSION, tasks: tasks }
-  if (sync) file.sync = sync
-  return JSON.stringify(file, null, 2) + "\n"
+  var out = ["{\n  \"version\": " + FORMAT_VERSION + ",\n  \"tasks\": "]
+  addTexts(out, "[]", "  ", written.tasks, tasks.map(function(t) { return t.id }), tasks)
+  if (sync) {
+    var stamps = ["\"stamps\": "]
+    var ids = Object.keys(sync.stamps)
+    addTexts(stamps, "{}", "    ", written.stamps, ids, ids.map(function(id) { return sync.stamps[id] }))
+    out.push(",\n  \"sync\": ")
+    var keys = Object.keys(sync).filter(function(key) { return sync[key] !== undefined })
+    addTexts(out, "{}", "  ", written.sync, keys, keys.map(function(key) { return sync[key] }), { stamps: stamps })
+  }
+  out.push("\n}\n")
+  return out.join("")
+}
+
+// The texts of the last save: { size, texts: { key: { of: the value, text } } }.
+var written = { tasks: { size: 0, texts: null }, stamps: { size: 0, texts: null }, sync: { size: 0, texts: null } }
+
+// Adds the texts of a list ("[]") or a map ("{}"), which begins after indent.
+// Each is made only when the value is not the one from the last time.
+// made: the texts of some keys, made already.
+function addTexts(out, brackets, indent, kept, keys, values, made) {
+  if (keys.length === 0) {
+    out.push(brackets)
+    return
+  }
+  // Now and then without what is gone.
+  if (kept.texts === null || kept.size > 2 * keys.length + 100) {
+    kept.texts = Object.create(null)
+    kept.size = 0
+  }
+  var texts = kept.texts
+  var line = "\n" + indent + "  "
+  out.push(brackets.charAt(0))
+  for (var i = 0; i < keys.length; i++) {
+    var key = keys[i]
+    if (made && made[key]) {
+      out.push((i > 0 ? "," : "") + line)
+      made[key].forEach(function(text) { out.push(text) })
+      continue
+    }
+    var last = texts[key]
+    if (last === undefined || last.of !== values[i]) {
+      if (last === undefined) kept.size++
+      // With the comma and the new line before it.
+      last = texts[key] = { of: values[i], text: "," + line + (brackets === "{}" ? JSON.stringify(key) + ": " : "") + JSON.stringify(values[i], null, 2).replace(/\n/g, line) }
+    }
+    out.push(i > 0 ? last.text : last.text.substring(1))
+  }
+  out.push("\n" + indent + brackets.charAt(1))
 }
 
 // ---- operations (each returns a new list) -----------------------------------
@@ -657,10 +716,7 @@ function findTask(tasks, id) {
 function update(tasks, id, change) {
   return tasks.map(function(t) {
     if (t.id !== id) return t
-    var copy = {}
-    for (var k in t) copy[k] = t[k]
-    for (var c in change) copy[c] = change[c]
-    return copy
+    return Object.assign({}, t, change)
   })
 }
 
@@ -760,6 +816,18 @@ function inOrder(today) {
   }
 }
 
+// The result of make for this list and day, made once while they stay the
+// same: tasks lists never change, a change makes a new one. Nobody may change
+// what comes back. last: one of these per use, to start with {}.
+function once(last, tasks, today, make) {
+  if (last.tasks !== tasks || last.today !== today) {
+    last.made = make()
+    last.tasks = tasks
+    last.today = today
+  }
+  return last.made
+}
+
 // Open tasks in sections: Starred first (the priority list), then the rest by
 // the day they come up: Overdue, Today (also what has started), Tomorrow,
 // Upcoming, No date, and Someday. Empty sections are left out.
@@ -815,11 +883,18 @@ function doneSections(tasks, today) {
   done.sort(function(a, b) { return b.doneAt - a.doneAt || (b.kind === "project") - (a.kind === "project") })
   var sections = []
   var current = null
+  var sameSince = 0
   done.forEach(function(t) {
-    var key = dateKey(new Date(t.doneAt))
-    if (!current || current.key !== key) {
-      current = { key: key, title: dayHeading(key, today), tasks: [] }
-      sections.push(current)
+    // The latest first: the same day while one is not from early that day.
+    // Early, a clock set back can bring the day before once more.
+    if (!current || t.doneAt < sameSince) {
+      var key = dateKey(new Date(t.doneAt))
+      var day = parseDateKey(key)
+      sameSince = day ? day.getTime() + 3 * 3600 * 1000 : t.doneAt
+      if (!current || current.key !== key) {
+        current = { key: key, title: dayHeading(key, today), tasks: [] }
+        sections.push(current)
+      }
     }
     current.tasks.push(t)
   })
@@ -830,6 +905,7 @@ function doneSections(tasks, today) {
 
 // Upper and lower case, accents, and "ß" for "ss" make no difference.
 function fold(text) {
+  if (/^[\x00-\x7f]*$/.test(text)) return text.toLowerCase()
   return text.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/ß/g, "ss")
 }
 
@@ -841,6 +917,27 @@ function searchLines(task) {
   return task.description.split("\n").concat(itemsOf(task).map(function(i) { return i.text }))
 }
 
+// What a search compares, folded once per task: { task, title, all }, where all
+// is null until the title alone was not enough. By id, for as long as the task
+// is the same object.
+var folded = Object.create(null)
+var foldedCount = 0
+
+function foldedOf(task) {
+  var kept = folded[task.id]
+  if (!kept) foldedCount++
+  if (!kept || kept.task !== task) folded[task.id] = kept = { task: task, title: fold(task.text), all: null }
+  return kept
+}
+
+function foldedAll(kept) {
+  if (kept.all === null) kept.all = kept.title + "\n" + fold(searchLines(kept.task).join("\n"))
+  return kept.all
+}
+
+var searchedOpen = {}
+var searchedDone = {}
+
 // Tasks with every word of the query, also as a part of a word, in the
 // title, the description, or the checklist. Open ones in the order of To do,
 // then done ones, the latest first; in both, those with all words in the
@@ -849,21 +946,31 @@ function searchLines(task) {
 function searchSections(tasks, today, query) {
   var words = searchWords(query)
   if (words.length === 0) return []
-  function found(text) { return words.every(function(w) { return text.indexOf(w) >= 0 }) }
+  // Now and then without the tasks that are gone.
+  if (foldedCount > 2 * tasks.length + 100) {
+    folded = Object.create(null)
+    foldedCount = 0
+  }
+  function found(text) {
+    for (var n = 0; n < words.length; n++) if (text.indexOf(words[n]) < 0) return false
+    return true
+  }
   function pick(key, title, sections) {
     var first = []
     var others = []
     sections.forEach(function(s) {
       s.tasks.forEach(function(t) {
-        var says = fold(t.text)
-        if (found(says)) first.push(t)
-        else if (found(says + "\n" + fold(searchLines(t).join("\n")))) others.push(t)
+        var says = foldedOf(t)
+        if (found(says.title)) first.push(t)
+        else if (found(foldedAll(says))) others.push(t)
       })
     })
     return { key: key, title: title, tasks: first.concat(others) }
   }
-  var places = tasks.filter(function(t) { return (t.kind === "area" || t.kind === "project") && t.doneAt === null && found(fold(t.text)) })
-  return [{ key: "places", title: "Areas and projects", tasks: places }, pick("open", "To do", openSections(tasks, today)), pick("done", "Done", doneSections(tasks, today))]
+  var places = tasks.filter(function(t) { return (t.kind === "area" || t.kind === "project") && t.doneAt === null && found(foldedOf(t).title) })
+  var open = once(searchedOpen, tasks, today, function() { return openSections(tasks, today) })
+  var done = once(searchedDone, tasks, today, function() { return doneSections(tasks, today) })
+  return [{ key: "places", title: "Areas and projects", tasks: places }, pick("open", "To do", open), pick("done", "Done", done)]
     .filter(function(s) { return s.tasks.length > 0 })
 }
 

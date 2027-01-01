@@ -168,6 +168,7 @@ Item {
         updater: updater
         // The drop-down shows only Focus; quick add only the field.
         surface: root.dropdownView === "add" ? "add" : "dropdown"
+        live: root.opened
         focus: true
         // The picker may hang below a short card, but not over the bar.
         popupBounds: safeArea
@@ -199,6 +200,7 @@ Item {
       updater: updater
       syncClient: syncClient
       surface: "window"
+      live: appWindow.visible
       focus: true
       // Esc does not close the window; Super+W does, like any window.
       onCloseRequested: appView.focusInput()

@@ -45,7 +45,7 @@ FocusScope {
 
   readonly property var buttons: ({ start: startButton, due: dueButton, repeat: repeatButton, move: placeButton })
 
-  readonly property bool placed: task !== null && Places.parentOf(Places.byId(store.tasks), task) !== null
+  readonly property bool placed: task !== null && Places.parentOf(Places.containers(store.tasks), task) !== null
 
   implicitHeight: layout.implicitHeight
 
