@@ -4,6 +4,7 @@
 import { chmodSync, closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
+import { newListKey } from "./crypto.mjs"
 import { TasksFile } from "./engine.mjs"
 
 const LOCK_WAIT = 5_000
@@ -38,6 +39,7 @@ export class Files {
     this.directory = directory
     this.tasksFile = join(directory, "tasks.json")
     this.configFile = join(directory, "sync.json")
+    this.newKeyFile = join(directory, "sync-new-key")
     this.lockFile = join(directory, "lock")
     mkdirSync(directory, { recursive: true, mode: 0o700 })
     chmodSync(directory, 0o700)
@@ -55,6 +57,17 @@ export class Files {
     }
     backUp(this.directory)
     replaceFile(this.configFile, JSON.stringify(config, null, 2) + "\n")
+    rmSync(this.newKeyFile, { force: true })
+  }
+
+  // The key for a new list. The same one until this device is on a hub: when
+  // the hub's answer got lost, it has the key already and takes no other.
+  newKey() {
+    const kept = readOr(this.newKeyFile, "")
+    if (/^[A-Za-z0-9_-]{43}$/.test(kept)) return kept
+    const key = newListKey()
+    replaceFile(this.newKeyFile, key)
+    return key
   }
 
   // { tasks, sync }; sync is null before this device joined a hub.

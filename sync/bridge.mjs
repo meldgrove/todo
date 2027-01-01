@@ -22,6 +22,10 @@ import { createInterface } from "node:readline"
 import { Files } from "./files.mjs"
 import * as Hub from "./hub.mjs"
 
+// Node.js before 22 has none. Ends before it says anything, which SyncClient
+// takes as "needs a newer one".
+if (typeof WebSocket === "undefined") process.exit(1)
+
 const files = new Files(process.argv[2])
 let connection = null
 let position = { epoch: "", cursor: 0 }
@@ -80,7 +84,7 @@ const actions = {
     position = { epoch, cursor }
     connect()
   },
-  setup: ({ hub, key }) => join({ hub, setupKey: key }),
+  setup: ({ hub, key }) => join({ hub, setupKey: key, key: files.newKey() }),
   join: ({ link }) => join({ link }),
   push: ({ records }) => { connection?.push(records) },
   async pair() {

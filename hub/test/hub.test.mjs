@@ -63,7 +63,7 @@ let count = 0
 const newFiles = () => new Files(join(work, `device${++count}`))
 
 async function joined(options, files = newFiles()) {
-  const config = await Hub.join({ name: `Device ${count}`, ...options })
+  const config = await Hub.join({ name: `Device ${count}`, key: files.newKey(), ...options })
   files.setConfig(config)
   await files.update(({ tasks }) => ({ tasks, sync: Sync.start(tasks, config.device) }))
   return files
@@ -97,6 +97,17 @@ test("only the setup key or an unused link adds a device", async () => {
   // The setup key alone: this device would have another list key.
   await assert.rejects(joined({ hub: HUB, setupKey: SETUP_KEY }), /already has a list/)
   assert.equal((await Hub.devices(a.config())).length, 2)
+})
+
+test("the first device can try again when the hub's answer got lost", async () => {
+  const files = newFiles()
+  const setup = { hub: HUB, setupKey: SETUP_KEY, name: "First", key: files.newKey() }
+  // The hub has the list now, but this device never hears of it.
+  await Hub.join({ ...setup, reset: true })
+  const again = await joined({ hub: HUB, setupKey: SETUP_KEY }, new Files(files.directory))
+  assert.equal(await syncOnce(again), true)
+  // On the hub: the next list gets another key.
+  assert.notEqual(files.newKey(), setup.key)
 })
 
 test("nothing works without a device's token", async () => {

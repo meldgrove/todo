@@ -7,6 +7,7 @@ import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -40,6 +41,8 @@ class SyncClient(private val scope: CoroutineScope, private val thread: Coroutin
     private var outdated = false
     private var retry: Job? = null
     private var wait = 1.seconds
+    // The key of a new list, until the hub's answer arrives. The hub may have it already, and then takes no other.
+    private var newKey: String? = null
 
     fun load() {
         store.load()
@@ -80,24 +83,35 @@ class SyncClient(private val scope: CoroutineScope, private val thread: Coroutin
 
     // ---- devices ----------------------------------------------------------------
 
+    // These go on when the screen that asked is gone, also because the phone was turned: a link works only once, and the hub would
+    // list a phone that does not know.
+
     /** Adds this phone, and joins its list with the one on the hub. */
-    suspend fun join(link: PairLink, name: String) = start(joinHub(link.hub, link.code, link.key, name))
+    suspend fun join(link: PairLink, name: String) = start { joinHub(link.hub, link.code, link.key, name) }
 
     /** Adds this phone as the first device. */
-    suspend fun setUp(hub: String, setupKey: String, name: String) = start(joinHub(hubAddress(hub), setupKey.trim(), newListKey(), name))
+    suspend fun setUp(hub: String, setupKey: String, name: String) {
+        val address = hubAddress(hub)
+        start { joinHub(address, setupKey.trim(), newKey ?: newListKey().also { newKey = it }, name) }
+    }
 
-    private suspend fun start(new: HubConfig) = withContext(thread) {
+    private suspend fun start(join: suspend () -> HubConfig) = withContext(NonCancellable + thread) {
+        // First: with a full storage this fails, and the link still works.
         store.backUp()
+        val new = join()
         configFile.write(new)
+        newKey = null
         config = new
         refused = false
-        store.update { it.copy(sync = it.sync?.copy(device = new.device) ?: startSync(it.tasks, new.device)) }
+        startList(new)
         disconnect()
         connect()
     }
 
+    private fun startList(config: HubConfig) = store.update { it.copy(sync = it.sync?.copy(device = config.device) ?: startSync(it.tasks, config.device)) }
+
     /** Returns whether the hub knows: without a connection it keeps listing this phone. */
-    suspend fun leave(): Boolean {
+    suspend fun leave(): Boolean = withContext(NonCancellable + thread) {
         val reached = config?.let {
             try {
                 it.removeDevice(it.device)
@@ -106,14 +120,12 @@ class SyncClient(private val scope: CoroutineScope, private val thread: Coroutin
                 e.problem == Problem.REMOVED
             }
         } ?: true
-        withContext(thread) {
-            config = null
-            refused = false
-            outdated = false
-            configFile.write(null)
-            disconnect()
-        }
-        return reached
+        config = null
+        refused = false
+        outdated = false
+        configFile.write(null)
+        disconnect()
+        reached
     }
 
     // ---- the connection -----------------------------------------------------------
@@ -122,8 +134,8 @@ class SyncClient(private val scope: CoroutineScope, private val thread: Coroutin
         val config = config ?: return
         if (holders == 0 || socket != null || refused) return
         retry?.cancel()
-        // The state could not be saved when this phone joined.
-        if (store.list.value.sync == null) store.update { it.copy(sync = startSync(it.tasks, config.device)) }
+        // Again, if the state could not be saved when this phone joined.
+        if (startList(config) == Update.FAILED) return tryLater()
         val sync = store.list.value.sync ?: return
         state.value = SyncStatus.CONNECTING
         socket = HubSocket(config, sync.epoch, sync.cursor, this)
@@ -162,10 +174,20 @@ class SyncClient(private val scope: CoroutineScope, private val thread: Coroutin
         scope.launch { if (from === socket) action() }
     }
 
-    /** While nothing can be saved, nothing may count as merged. */
+    /** What could not be saved may not count as merged: the next connection starts from what is saved. */
     private fun save(change: (TaskList) -> TaskList) {
-        store.update(change)
-        if (store.error.value != null) disconnect()
+        if (store.update(change) == Update.FAILED) tryLater()
+    }
+
+    private fun tryLater() {
+        val next = wait
+        disconnect()
+        if (refused || holders == 0) return
+        wait = minOf(next * 2, 1.minutes)
+        retry = scope.launch {
+            delay(next * Random.nextDouble(0.75, 1.25))
+            connect()
+        }
     }
 
     override fun welcome(socket: HubSocket, epoch: String) = on(socket) { save { it.copy(sync = it.sync!!.connected(epoch)) } }
@@ -188,13 +210,6 @@ class SyncClient(private val scope: CoroutineScope, private val thread: Coroutin
     override fun closed(socket: HubSocket, reason: HubSocket.Closed) = on(socket) {
         refused = reason == HubSocket.Closed.REMOVED
         outdated = reason == HubSocket.Closed.OUTDATED
-        val next = wait
-        disconnect()
-        if (refused || holders == 0) return@on
-        wait = minOf(next * 2, 1.minutes)
-        retry = scope.launch {
-            delay(next * Random.nextDouble(0.75, 1.25))
-            connect()
-        }
+        tryLater()
     }
 }

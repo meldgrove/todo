@@ -19,7 +19,7 @@ fail() {
 
 # Takes out the shortcuts and the launcher entry added under this name.
 remove() {
-  [[ ! -f $BINDINGS ]] || sed -i "/^-- $1: begin\$/,/^-- $1: end\$/d" "$BINDINGS"
+  [[ ! -f $BINDINGS ]] || sed -i --follow-symlinks "/^-- $1: begin\$/,/^-- $1: end\$/d" "$BINDINGS"
   rm -f "$APPLICATIONS/$1.desktop"
 }
 

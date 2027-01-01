@@ -40,8 +40,8 @@ import java.time.LocalDate
 @Composable
 fun TaskCard(app: TodoApp, home: Home, task: Task, places: Places, today: LocalDate, ticked: Boolean) {
     val id = task.id
-    val title = rememberDraft(id, task.text, ::cleanTitle, needsText = true) { text -> app.edit { it.edit(id, title = text) } }
-    val description = rememberDraft(id, task.description, ::cleanDescription) { text -> app.edit { it.edit(id, description = text) } }
+    val title = rememberDraft(id, task.text, ::cleanTitle, needsText = true) { text, failed -> app.editText(failed) { it.edit(id, title = text) } }
+    val description = rememberDraft(id, task.description, ::cleanDescription) { text, failed -> app.editText(failed) { it.edit(id, description = text) } }
     val focus = LocalFocusManager.current
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(20.dp)

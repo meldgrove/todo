@@ -255,7 +255,7 @@ const commands = {
     const { values, positionals: [hub] } = parseArgs({ args, allowPositionals: true, options: { reset: { type: "boolean" } } })
     if (!hub) throw new UsageError("Which hub?")
     if (files.config()) throw new Error("This device already syncs. See todo leave.")
-    await start(await Hub.join({ hub, setupKey: await ask("Setup key: "), reset: values.reset, name: hostname() }))
+    await start(await Hub.join({ hub, setupKey: await ask("Setup key: "), key: files.newKey(), reset: values.reset, name: hostname() }))
   },
 
   async join() {

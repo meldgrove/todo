@@ -1,5 +1,6 @@
 import QtQuick
 import Quickshell
+import Quickshell.Hyprland
 import Quickshell.Wayland
 import qs.Commons
 import qs.Commons as Commons
@@ -67,6 +68,7 @@ Item {
   // on another workspace, as the app launcher does for other apps.
   function showWindow() {
     var toplevel = appWindow.visible ? windowToplevel() : null
+    session.opened()
     if (toplevel) toplevel.activate()
     else appWindow.visible = true
     Qt.callLater(appView.focusInput)
@@ -113,6 +115,17 @@ Item {
   }
 
   Updater { id: updater }
+
+  Session {
+    id: session
+    store: store
+    window: appWindow
+    placed: {
+      var toplevel = appWindow.visible ? root.windowToplevel() : null
+      return toplevel && Hyprland.toplevels.values.find(function(t) { return t.wayland === toplevel }) || null
+    }
+    views: ({ window: appView, dropdown: dropView })
+  }
 
   Ui.OverlayWindow {
     id: dropdown

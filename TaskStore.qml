@@ -27,7 +27,14 @@ Item {
   property bool loaded: false
   property string error: ""
   property string today: Tasks.dateKey(new Date())
+  // The text last read or saved. savedText: what the file is known to hold.
   property string lastText: ""
+  property string savedText: ""
+  // A save was made and the file has not been read since. FileView says it has
+  // saved also when it could not, such as on a full disk, so only that tells.
+  property bool saving: false
+  // The last save failed: it is tried again until it works.
+  property bool unsaved: false
   // The file is being read. / What was read is not in tasks yet.
   property bool reading: false
   property bool arrived: false
@@ -65,15 +72,16 @@ Item {
         apply("", false)
       } else {
         ready = true
+        unsaved = false
         fail("read-failed", "Can't read " + filePath + ".", "FileViewError " + readError)
       }
     })
   }
 
   // Before a change here: reads what changed in the file and is not in tasks
-  // yet, so saving does not write over it.
+  // yet, so saving does not write over it. Also whether the last save worked.
   function catchUp() {
-    if (settle.running || reading) file.waitForJob()
+    if (settle.running || reading || saving) file.waitForJob()
     if (settle.running) {
       settle.stop()
       read()
@@ -83,6 +91,15 @@ Item {
   }
 
   function apply(text, exists) {
+    if (saving && text !== lastText && text === savedText) {
+      saveFailed("not written")
+      return
+    }
+    var recovered = unsaved && text === lastText
+    saving = false
+    unsaved = false
+    savedText = text
+    if (recovered) error = ""
     if (ready && error === "" && text === lastText) return
     var result = TasksFile.read(text)
     // Another program emptied the file and may still be about to write it.
@@ -141,7 +158,17 @@ Item {
     var text = TasksFile.write(next)
     lastText = text
     show(next)
-    file.setText(text)
+    write()
+  }
+
+  function write() {
+    saving = true
+    file.setText(lastText)
+  }
+
+  function saveFailed(detail) {
+    unsaved = true
+    fail("save-failed", "Can't save " + filePath + ". The last change is not saved yet. To Do keeps trying.", detail)
   }
 
   // One of TasksFile.CHANGES. Returns whether anything changed.
@@ -216,11 +243,15 @@ Item {
     printErrors: false
     onLoaded: store.readEnded(0)
     onLoadFailed: function(error) { store.readEnded(error) }
-    // A save ends a read under way without a signal.
-    onSaved: store.reading = false
+    // A save ends a read under way without a signal. Reading the file shows
+    // whether it was saved.
+    onSaved: {
+      store.reading = false
+      settle.restart()
+    }
     onSaveFailed: function(error) {
       store.reading = false
-      store.fail("save-failed", "Can't save " + store.filePath + ". Recent changes are not saved.", "FileViewError " + error)
+      store.saveFailed("FileViewError " + error)
     }
   }
 
@@ -241,6 +272,13 @@ Item {
     interval: 100
     onTriggered: if (store.reading) restart()
       else store.read()
+  }
+
+  Timer {
+    interval: 10000
+    running: store.unsaved
+    repeat: true
+    onTriggered: if (!store.reading && !settle.running) store.write()
   }
 
   Timer {

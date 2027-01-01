@@ -7,12 +7,14 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalResources
 import java.io.Serializable
 import java.time.LocalDate
@@ -20,6 +22,7 @@ import kotlin.random.Random
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /** What is asked for over the list. */
@@ -112,12 +115,26 @@ class Home(private val app: TodoApp, private val scope: CoroutineScope, saved: L
         sheet = Sheet.Add
     }
 
+    /** How many new tasks could not be saved. Each gets a new sheet: the closed one would be shown again, still hidden. */
+    var refused by mutableIntStateOf(0)
+        private set
+
     fun addDraft() {
         val new = draft
         draft = noTask
         val now = System.currentTimeMillis()
         val random = Random.nextInt()
-        app.edit({ it.add(new, now, random) }) { before, after ->
+        // Not saved: back into the sheet, once it has closed and no other task is being typed.
+        val failed = {
+            scope.launch {
+                snapshotFlow { sheet == null && draft.text.isBlank() && draft.description.isBlank() }.first { it }
+                draft = new
+                refused++
+                sheet = Sheet.Add
+            }
+            Unit
+        }
+        app.edit({ it.add(new, now, random) }, failed) { before, after ->
             val task = after.first()
             val places = Places(after)
             val at = places.viewOf(task, today) ?: return@edit
@@ -126,6 +143,15 @@ class Home(private val app: TodoApp, private val scope: CoroutineScope, saved: L
             if (view == at.key || view == place?.id) return@edit
             say(resources.getString(R.string.added_to, place?.text ?: resources.getString(at.title)), before, after)
         }
+    }
+
+    /** Text from another app, to add as a task. One that is being typed is added first, so it is not lost. */
+    fun take(shared: Task) {
+        if (draft.text.isNotBlank()) addDraft()
+        val notes = if (draft.text.isBlank()) draft.description else ""
+        draft = if (notes.isBlank()) shared else shared.copy(description = cleanDescription(listOf(shared.description, notes).filter { it.isNotBlank() }.joinToString("\n\n")))
+        close()
+        sheet = Sheet.Add
     }
 
     fun addPlace(name: String, kind: Kind, parent: String?) {
@@ -164,7 +190,8 @@ class Home(private val app: TodoApp, private val scope: CoroutineScope, saved: L
 
     /** Finishes tasks, or opens them again. */
     fun finish(tasks: List<Task>) {
-        val done = tasks.first().open
+        // None: a second tap while the bar slides away.
+        val done = (tasks.firstOrNull() ?: return).open
         val ids = tasks.filter { it.open == done }.map { it.id }
         close()
         unselect()

@@ -18,6 +18,10 @@ Item {
   property bool busy: false
   // Why the last of those failed, for people to read.
   property string problem: ""
+  // The bridge can't run. heard: it has said something since it started.
+  property bool broken: false
+  property bool heard: false
+  readonly property string needsNode: "Sync needs Node.js 22 or newer. To install it, run in a terminal: omarchy install dev-env node"
   // The link and code that add a device, while they are shown.
   property string pairLink: ""
   property var pairCode: []
@@ -74,6 +78,8 @@ Item {
 
   function receive(message) {
     var event = message.event
+    heard = true
+    broken = false
     if (event === "state") {
       status = message.name
       pushing = false
@@ -165,7 +171,9 @@ Item {
 
   function stopped() {
     pushing = false
-    if (busy) problem = "Sync needs Node.js 22 or newer. To install it, run in a terminal: omarchy install dev-env node"
+    broken = !heard
+    heard = false
+    if (busy) problem = broken ? needsNode : "Sync stopped before it was done. Try again."
     busy = false
     questions = []
     if (status === "off") return

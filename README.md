@@ -386,7 +386,9 @@ version. When there is a release, the button turns into a down arrow with
 **Update**, in the window and in the drop-down (next to Esc). Click it to
 download the release, then click **Restart to update** to install it and
 restart the Omarchy shell. A notification confirms the update or says why it
-failed.
+failed. When the window was open, it opens again on its workspace, with the
+same list and what you were typing.
+Without a connection, To Do looks again after 15 minutes.
 Like `omarchy plugin update --yes`, this does not show the changes first; the
 release notes on GitHub list them. Updates never touch the tasks.
 
@@ -410,7 +412,8 @@ for quick add) and the current names in the app launcher.
 `~/.local/state/omarchy-todo/tasks.json`, in a directory only the owner can
 open. The directory keeps the app's first name. Copy the file to back it up.
 If the file cannot be read, To Do shows an error and saves nothing until the
-file is fixed or moved away.
+file is fixed or moved away. If it cannot be saved, for example on a full disk,
+To Do shows an error, takes no more changes, and tries again every 10 seconds.
 
 Other programs may change the file while To Do runs; it shows the new content
 a moment later. When a program empties a file that had tasks, To Do keeps
@@ -480,6 +483,9 @@ Tests: `node --test test/*.test.mjs`, and in `hub/` after `npm ci`: `npm test`.
   That is why `tasks.js`, `places.js`, and `list.js` keep what they worked out
   for a list (`once`) and the saved text of each task. Nobody may change a
   list or a task in place.
+- `Session.qml`: brings the window and what was being typed back when the
+  shell loads To Do anew: after a restart, and whenever the files of any plugin
+  change. It keeps them in `$XDG_RUNTIME_DIR` until you log out.
 - `TaskStore.qml`: loading and saving. `TextBox.qml`: the text field for
   titles and descriptions.
 - `ErrorReports.qml`, `sentry.js`: error reports to Sentry (no SDK exists

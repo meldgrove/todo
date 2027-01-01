@@ -70,6 +70,7 @@ FocusScope {
   readonly property string syncTip: syncStatus === "off" ? "Sync with other devices"
     : syncStatus === "refused" ? "Sync stopped: this device was removed from the hub"
     : syncStatus === "outdated" ? "Sync waits: this device and the hub have different versions"
+    : syncClient.broken ? "Sync stopped: it needs Node.js 22 or newer"
     : syncStatus !== "online" ? "Offline. Changes are sent later."
     : syncClient.waiting > 0 ? "Sending changes" : "Synced"
 
@@ -94,7 +95,10 @@ FocusScope {
   onTaskOpenChanged: if (!taskOpen) send({ type: "taskClosed" })
 
   onStoreChanged: follow()
+  // Closed with a task open, the view keeps it, but what is typed in it is
+  // saved: the shell may end before anyone sees it again.
   onLiveChanged: if (live) follow()
+    else detail.saveAll()
 
   function follow() {
     later.stop()
@@ -129,6 +133,16 @@ FocusScope {
 
   function submit() {
     send({ type: "submit" })
+  }
+
+  // What comes back when the shell loads To Do anew (Session.qml).
+  readonly property var kept: ({ ui: List.kept(ui), title: newTask.input.text, description: newTask.description.text, task: detail.taskId })
+
+  function restore(was) {
+    ui = List.restored(was.ui)
+    newTask.input.text = String(was.title || "")
+    newTask.description.text = String(was.description || "")
+    if (inWindow && was.task) send({ type: "open", id: String(was.task) })
   }
 
   // Sends an event to the list rules and applies what they return. anchor:
@@ -437,7 +451,7 @@ FocusScope {
           Layout.alignment: Qt.AlignTop
           // A cloud, crossed out while there is no connection.
           iconText: view.syncStatus === "off" || view.syncStatus === "online" ? "\uf0c2" : "\udb80\udd64"
-          foreground: view.syncStatus === "refused" ? view.urgent
+          foreground: view.syncStatus === "refused" || (view.syncClient && view.syncClient.broken && view.syncStatus !== "off") ? view.urgent
             : view.syncStatus === "online" ? view.accent : view.foreground
           fontFamily: view.fontFamily
           tooltipText: view.syncTip

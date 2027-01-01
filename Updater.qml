@@ -4,8 +4,8 @@ import Quickshell.Io
 import "updates.js" as Updates
 
 // Offers new releases of To Do the way a desktop app offers its updates: it
-// checks shortly after the shell starts, every four hours, and when the
-// update button is clicked; it downloads a release when asked, and installs
+// checks shortly after the shell starts, every four hours (15 minutes after a
+// check without a connection), and when the update button is clicked; it downloads a release when asked, and installs
 // it with a restart of the shell. The update script next to this file does
 // the work.
 Item {
@@ -89,6 +89,8 @@ Item {
       var asked = checkAsked
       checkAsked = false
       if (exitCode !== 0) console.warn("todo: update check failed:", message)
+      // Often only because the computer has just started.
+      if (/can't reach origin$/.test(message)) offline.restart()
       var change = Updates.checked(exitCode, output, message, asked)
       if (change.checkError !== undefined) checkError = change.checkError
       if (change.status !== undefined) {
@@ -137,6 +139,12 @@ Item {
     interval: 4 * 60 * 60 * 1000
     running: true
     repeat: true
+    onTriggered: updater.check()
+  }
+
+  Timer {
+    id: offline
+    interval: 15 * 60 * 1000
     onTriggered: updater.check()
   }
 
