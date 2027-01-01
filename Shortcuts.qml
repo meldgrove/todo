@@ -53,7 +53,7 @@ FocusScope {
     { keys: ["Alt+Shift+\uf062", "\uf063"], text: "The list above or below, also projects" },
     { keys: ["Ctrl+N"], text: "New project, area, or heading" },
     { keys: ["Ctrl+M"], text: "Rename, move, or delete the project or area" },
-    { keys: ["Ctrl+B"], text: "Show the lists in a narrow window" }
+    { keys: ["Ctrl+B"], text: "Show or hide the sidebar" }
   ] })
   readonly property var checklist: ({ title: "Checklist", rows: [
     { keys: ["Tab"], text: "From the title to the checklist, then on" },
