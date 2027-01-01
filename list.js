@@ -17,6 +17,7 @@
 //                   or a project
 //   folded          the ids of the areas folded up in the sidebar
 //   sidebarShown    in a narrow window, the sidebar is open over the list
+//   sidebarHidden   in a wide window, the sidebar next to the list is hidden
 //   selectedId      the selected task, project, or heading, "" when none
 //   searching       a search field and what it finds are shown instead of the
 //                   list and the typed task, which stays as it is
@@ -71,7 +72,7 @@
 //   submit        add the typed task
 //   starNew       the typed task's star button
 //   list          list: a list in the sidebar or a header in the list
-//   sidebar       the button for the sidebar in a narrow window
+//   sidebar       a button that shows or hides the sidebar
 //   fold          id: the arrow of an area in the sidebar
 //   shortcuts     the keyboard shortcuts button
 //   open          id: a click on a row
@@ -114,6 +115,7 @@ function initial() {
     list: "focus",
     folded: [],
     sidebarShown: false,
+    sidebarHidden: false,
     selectedId: "",
     searching: false,
     shortcutsShown: false,
@@ -442,7 +444,7 @@ function handle(r, event, ctx) {
     setList(r, event.list, ctx)
     return true
   case "sidebar":
-    toggleSidebar(r)
+    toggleSidebar(r, ctx)
     return true
   case "fold":
     fold(s, event.id)
@@ -588,7 +590,7 @@ function windowKey(r, name, selected, ctx) {
     return true
   }
   if (name === "Ctrl+B") {
-    if (ctx.narrow) toggleSidebar(r)
+    toggleSidebar(r, ctx)
     return true
   }
   if (name === "Ctrl+N" || name === "Ctrl+M") {
@@ -650,7 +652,14 @@ function goToNext(r, delta, ctx) {
   s.sidebarShown = shown
 }
 
-function toggleSidebar(r) {
+// Over the list, the sidebar takes the keys, so an opened task closes. Next to
+// it, everything else stays as it is.
+function toggleSidebar(r, ctx) {
+  if (!ctx.narrow) {
+    r.state.sidebarShown = false
+    r.state.sidebarHidden = !r.state.sidebarHidden
+    return
+  }
   var shown = !r.state.sidebarShown
   back(r)
   r.state.sidebarShown = shown

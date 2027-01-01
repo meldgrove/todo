@@ -57,7 +57,7 @@ omarchy plugin remove simonmcschubert.todo
 | `Alt+Shift+Up` / `Alt+Shift+Down` | The list above or below in the sidebar, also areas and projects. |
 | `Ctrl+N` | New project, area, or heading. |
 | `Ctrl+M` | Menu of the area or project shown, or of the selected project or heading. |
-| `Ctrl+B` | Shows and hides the sidebar in a narrow window. |
+| `Ctrl+B` | Shows and hides the sidebar. In a narrow window, it opens over the list. Also the arrows at the bottom of the sidebar and the menu icon at the top. |
 | `Tab` / `Shift+Tab` in a task | Goes from the title to the [checklist](#checklists), the description, and back. |
 | `Ctrl+?` | All keyboard shortcuts (also the keyboard icon at the top). `Esc` closes them. |
 

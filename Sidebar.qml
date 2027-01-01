@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import qs.Commons
+import qs.Ui as Ui
 import "tasks.js" as Tasks
 import "places.js" as Places
 import "list.js" as List
@@ -296,9 +297,21 @@ Item {
       }
     }
 
-    ViewRow {
-      list: "done"
+    RowLayout {
       Layout.fillWidth: true
+      spacing: Style.spacing.xs
+
+      ViewRow {
+        list: "done"
+        Layout.fillWidth: true
+      }
+      Ui.Button {
+        iconText: "\uf100"
+        foreground: sidebar.view.dim
+        fontFamily: sidebar.view.fontFamily
+        tooltipText: "Hide the sidebar (Ctrl+B)"
+        onClicked: sidebar.view.send({ type: "sidebar" })
+      }
     }
   }
 }
