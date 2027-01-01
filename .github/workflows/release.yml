@@ -11,6 +11,11 @@
 # publish: tags the commit, pushes only the tag, and creates the GitHub Release
 #   with the APK and with notes from the merged pull requests. It is a draft
 #   until the APK is attached: a published release can't be changed.
+# hub: deploys the maintainer's own hub, except for a release candidate. Not
+#   when the release has another hub API version: that hub starts empty and
+#   refuses devices that are not updated yet, so a person picks the moment.
+#   Only this job gets the Cloudflare token, from the environment "hub", which
+#   only main may use. Without the token (in a fork) it does nothing.
 # A dry run shows the version and notes, builds the APK, and publishes nothing.
 #
 # Only GitHub-owned actions pinned by commit SHA, as in ci.yml.
@@ -210,3 +215,57 @@ jobs:
           url=$(gh release create "$TAG" "$RUNNER_TEMP"/apk/*.apk --verify-tag --title "$TAG" --notes "$NOTES" --prerelease="$PRERELEASE" --latest="$latest")
           printf '## %s\n\n%s\n' "$TAG" "$url" >> "$GITHUB_STEP_SUMMARY"
           echo "$url"
+
+  hub:
+    name: Hub
+    if: ${{ !inputs.dry_run && !inputs.candidate }}
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: hub
+    defaults:
+      run:
+        working-directory: hub
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Compare with the hub that runs
+        id: compare
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          # A secret, so the public log does not show the address.
+          HUB_HOST: ${{ secrets.HUB_HOST }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "::notice::No hub to deploy: the environment 'hub' has no CLOUDFLARE_API_TOKEN (README.md, 'Releases')."
+            exit 0
+          fi
+          new=$(sed -nE 's/^const VERSION = ([0-9]+)$/\1/p' src/index.js)
+          [ -n "$new" ] || { echo "::error::hub/src/index.js has no line 'const VERSION = N'."; exit 1; }
+          running=$(curl -fsS --max-time 20 --retry 3 "https://$HUB_HOST/version") ||
+            { echo "::error::The hub did not say its version, so it was not updated. Update it by hand (README.md, 'Update the hub')."; exit 1; }
+          if [ "$running" = "$new" ]; then
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::The hub was not updated: it has API version $running, this release has $new. Let every device sync once, then update it by hand (README.md, 'Update the hub')."
+          fi
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: steps.compare.outputs.deploy
+        with:
+          node-version: 22
+
+      - name: Install wrangler
+        if: steps.compare.outputs.deploy
+        run: npm ci
+
+      - name: Deploy
+        if: steps.compare.outputs.deploy
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          HUB_HOST: ${{ secrets.HUB_HOST }} # hides it in the log
+          WRANGLER_SEND_METRICS: "false"
+        run: npx wrangler deploy
