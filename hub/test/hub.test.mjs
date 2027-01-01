@@ -34,6 +34,9 @@ async function stop() {
   const gone = new Promise((resolve) => server.once("exit", resolve))
   process.kill(-server.pid)
   await gone
+  // The hub itself can end after npx, and holds the database until then.
+  const running = () => { try { return process.kill(-server.pid, 0) } catch { return false } }
+  for (let i = 0; running() && i < 100; i++) await new Promise((r) => setTimeout(r, 50))
 }
 
 // While the hub is off, as an older version would have left it.
