@@ -196,8 +196,9 @@ function makeRows(shown, tasks, today) {
       out.push({ kind: "heading", key: heading.id, task: heading, count: s.tasks.length })
     } else if (s.title !== "" || out.length > 0) {
       // Without a title: the tasks of an area, after its projects. Its key has
-      // no name, because the id of an area can be that of another section.
-      out.push({ kind: "header", key: s.title ? "header " + s.key : "header", title: s.title || "Tasks", count: s.tasks.length, day: s.day || "", place: s.place || "" })
+      // no name, because the id of an area can be that of another section. With
+      // the space, it is no id either.
+      out.push({ kind: "header", key: "header " + (s.title ? s.key : ""), title: s.title || "Tasks", count: s.tasks.length, day: s.day || "", place: s.place || "" })
     }
     s.tasks.forEach(function(t) { out.push({ kind: "task", key: t.id, task: t }) })
   })

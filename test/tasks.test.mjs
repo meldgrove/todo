@@ -496,7 +496,7 @@ test("typed dates, in English and German", () => {
 test("what is saved is always the text JSON.stringify makes", () => {
   const text = (tasks, sync) => JSON.stringify({ version: 5, tasks, ...(sync ? { sync } : {}) }, null, 2) + "\n"
   let tasks = [task({ id: "a", checklist: { i1: "x1024 Milk" } }), task({ id: "constructor", text: "Two\\n \"lines\"", description: "one\ntwo" }), task({ id: "c" })]
-  let sync = { device: "d", cursor: 0, stamps: { a: { text: "1" }, 9: {}, constructor: { text: "2" } }, pending: {}, gone: undefined, list: [], none: null }
+  let sync = { device: "d", cursor: 0, stamps: { a: { text: "1" }, 9: {}, constructor: { text: "2" } }, pending: {}, gone: undefined, list: [], none: null, constructor: 1 }
   const same = () => assert.equal(T.serialize(tasks, sync), text(tasks, sync))
   same()
   tasks = T.toggleStar(tasks, "constructor")
@@ -534,10 +534,10 @@ test("done tasks are under their own day when a clock set back repeats midnight"
   try {
     const at = (iso) => new Date(iso).getTime()
     // At 00:01 on 1 November 2009, it was 23:01 on 31 October again.
-    const times = ["2009-11-01T12:00Z", "2009-11-01T03:45Z", "2009-11-01T03:15Z", "2009-11-01T01:00Z", "2009-10-31T15:00Z"].map(at)
+    const times = ["2009-11-01T12:00Z", "2009-11-01T03:45Z", "2009-11-01T03:15Z", "2009-11-01T02:30:30Z", "2009-11-01T01:00Z", "2009-10-31T15:00Z"].map(at)
     const sections = T.doneSections(times.map((doneAt, i) => task({ id: `t${i}`, doneAt })), "2009-11-02")
     for (const s of sections) for (const t of s.tasks) assert.equal(s.key, T.dateKey(new Date(t.doneAt)))
-    assert.deepEqual(plain(sections).map((s) => s.tasks.length), [2, 3])
+    assert.deepEqual(plain(sections).map((s) => s.tasks.length), [2, 1, 1, 2])
   } finally {
     process.env.TZ = "Europe/Berlin"
   }

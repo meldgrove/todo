@@ -645,21 +645,21 @@ var written = { tasks: { size: 0, texts: null }, stamps: { size: 0, texts: null 
 // Each is made only when the value is not the one from the last time.
 // made: the texts of some keys, made already.
 function addTexts(out, brackets, indent, kept, keys, values, made) {
-  if (keys.length === 0) {
-    out.push(brackets)
-    return
-  }
   // Now and then without what is gone.
   if (kept.texts === null || kept.size > 2 * keys.length + 100) {
     kept.texts = Object.create(null)
     kept.size = 0
+  }
+  if (keys.length === 0) {
+    out.push(brackets)
+    return
   }
   var texts = kept.texts
   var line = "\n" + indent + "  "
   out.push(brackets.charAt(0))
   for (var i = 0; i < keys.length; i++) {
     var key = keys[i]
-    if (made && made[key]) {
+    if (made && made.hasOwnProperty(key)) {
       out.push((i > 0 ? "," : "") + line)
       made[key].forEach(function(text) { out.push(text) })
       continue
@@ -883,14 +883,16 @@ function doneSections(tasks, today) {
   done.sort(function(a, b) { return b.doneAt - a.doneAt || (b.kind === "project") - (a.kind === "project") })
   var sections = []
   var current = null
-  var sameSince = 0
+  var from = 0
+  var until = 0
   done.forEach(function(t) {
-    // The latest first: the same day while one is not from early that day.
-    // Early, a clock set back can bring the day before once more.
-    if (!current || t.doneAt < sameSince) {
+    // The latest first: the same day while one is from the middle of it. Around
+    // midnight, a clock set back can bring the same day once more.
+    if (!current || t.doneAt < from || t.doneAt > until) {
       var key = dateKey(new Date(t.doneAt))
       var day = parseDateKey(key)
-      sameSince = day ? day.getTime() + 3 * 3600 * 1000 : t.doneAt
+      from = day ? day.getTime() + 3 * 3600 * 1000 : t.doneAt
+      until = day ? day.getTime() + 21 * 3600 * 1000 : t.doneAt
       if (!current || current.key !== key) {
         current = { key: key, title: dayHeading(key, today), tasks: [] }
         sections.push(current)

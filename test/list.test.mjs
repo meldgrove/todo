@@ -540,9 +540,9 @@ test("an area shows its projects, then its tasks; a project its headings, also e
 })
 
 test("every row has its own key, also in an area named like a section", () => {
-  const tasks = [task({ id: "projects", text: "Work", kind: "area" }), task({ id: "site", text: "Site", kind: "project", parent: "projects" }), task({ id: "call", text: "Call", parent: "projects" })]
+  const tasks = [task({ id: "projects", text: "Work", kind: "area" }), task({ id: "site", text: "Site", kind: "project", parent: "projects" }), task({ id: "header", text: "Call", parent: "projects" })]
   const v = view("window", tasks, "projects")
-  assert.deepEqual(v.shows(), ["Projects:", "site", "Tasks:", "call"])
+  assert.deepEqual(v.shows(), ["Projects:", "site", "Tasks:", "header"])
   const keys = v.rows().map((r) => r.key)
   assert.equal(new Set(keys).size, keys.length)
 })
