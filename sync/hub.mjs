@@ -1,7 +1,7 @@
 // The connection to the hub: adding this device, sending records, and
 // receiving the ones of other devices. What they mean is up to the caller
 // (sync.js); docs/sync.md describes the messages.
-import { Box, newListKey } from "./crypto.mjs"
+import { Box } from "./crypto.mjs"
 
 // Of the messages and the records in them; the hub has to have the same.
 const VERSION = 2
@@ -62,9 +62,10 @@ export function readPairLink(text) {
 }
 
 // Adds this device and returns its config: { hub, device, token, key }.
-//   first device: { hub, setupKey, reset }    others: { link }
-export async function join({ hub, setupKey, reset, link, name }) {
-  const from = link ? readPairLink(link) : { hub: hubAddress(hub), code: setupKey.trim(), key: newListKey() }
+//   first device: { hub, setupKey, key, reset }    others: { link }
+// key: for the new list (files.mjs, newKey).
+export async function join({ hub, setupKey, key, reset, link, name }) {
+  const from = link ? readPairLink(link) : { hub: hubAddress(hub), code: setupKey.trim(), key }
   if (reset) await request(from.hub, from.code, "POST", "reset")
   const answer = await request(from.hub, from.code, "POST", "devices", { name, check: new Box(from.key).check })
   return { hub: from.hub, device: answer.device, token: answer.token, key: from.key }

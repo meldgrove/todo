@@ -1,5 +1,6 @@
 import QtQuick
 import Quickshell
+import Quickshell.Hyprland
 import Quickshell.Wayland
 import qs.Commons
 import qs.Commons as Commons
@@ -119,6 +120,10 @@ Item {
     id: session
     store: store
     window: appWindow
+    placed: {
+      var toplevel = appWindow.visible ? root.windowToplevel() : null
+      return toplevel && Hyprland.toplevels.values.find(function(t) { return t.wayland === toplevel }) || null
+    }
     views: ({ window: appView, dropdown: dropView })
   }
 

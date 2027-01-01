@@ -84,7 +84,7 @@ const actions = {
     position = { epoch, cursor }
     connect()
   },
-  setup: ({ hub, key }) => join({ hub, setupKey: key }),
+  setup: ({ hub, key }) => join({ hub, setupKey: key, key: files.newKey() }),
   join: ({ link }) => join({ link }),
   push: ({ records }) => { connection?.push(records) },
   async pair() {

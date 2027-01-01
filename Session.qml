@@ -1,5 +1,6 @@
 import QtQuick
 import Quickshell
+import Quickshell.Hyprland
 import Quickshell.Io
 
 // Brings the window, and what was being typed, back when the shell loads To Do
@@ -13,6 +14,8 @@ Item {
   // TaskStore: nothing comes back before it has read the tasks.
   property var store: null
   property var window: null
+  // The window for Hyprland (HyprlandToplevel); null until it shows.
+  property var placed: null
   // The views by name (TaskView), each with kept and restore(kept).
   property var views: ({})
 
@@ -26,11 +29,31 @@ Item {
   property int tries: 0
   readonly property int maxTries: 3
 
+  // The workspace of the window, as Hyprland's commands name it.
+  readonly property string workspace: {
+    var at = placed ? placed.workspace : null
+    if (!at) return ""
+    return at.id > 0 ? String(at.id) : at.name.indexOf("special") === 0 ? at.name : "name:" + at.name
+  }
+  // Where the window goes back to; "" once it is there.
+  property string goal: ""
+  onWorkspaceChanged: goBack()
+
+  // It opens on the workspace shown now, which may be another one.
+  function goBack() {
+    if (goal === "" || workspace === "") return
+    if (workspace !== goal) {
+      Hyprland.dispatch("hl.dsp.window.move({ workspace = " + JSON.stringify(goal)
+        + ", follow = false, window = \"address:0x" + String(placed.address).replace(/^0x/, "") + "\" })")
+    }
+    goal = ""
+  }
+
   readonly property string now: {
     if (!restored) return ""
     var kept = {}
     for (var name in views) kept[name] = views[name].kept
-    return JSON.stringify({ window: window.visible, tries: tries, views: kept })
+    return JSON.stringify({ window: window.visible, workspace: goal || workspace, tries: tries, views: kept })
   }
   // Later, so that the window closing with the shell does not count.
   onNowChanged: if (restored) saving.restart()
@@ -42,6 +65,7 @@ Item {
   // Somebody opened the window: what happened before does not count.
   function opened() {
     tries = 0
+    goal = ""
   }
 
   function restore() {
@@ -52,6 +76,7 @@ Item {
     tries = Number(was.tries) || 0
     if (was.window === true && tries < maxTries) {
       tries++
+      goal = String(was.workspace || "")
       window.visible = true
     }
     restored = true

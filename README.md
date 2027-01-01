@@ -386,8 +386,8 @@ version. When there is a release, the button turns into a down arrow with
 **Update**, in the window and in the drop-down (next to Esc). Click it to
 download the release, then click **Restart to update** to install it and
 restart the Omarchy shell. A notification confirms the update or says why it
-failed. When the window was open, it opens again, on the workspace shown then,
-with the same list and what you were typing.
+failed. When the window was open, it opens again on its workspace, with the
+same list and what you were typing.
 Without a connection, To Do looks again after 15 minutes.
 Like `omarchy plugin update --yes`, this does not show the changes first; the
 release notes on GitHub list them. Updates never touch the tasks.

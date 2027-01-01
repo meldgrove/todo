@@ -77,7 +77,8 @@ just turned on: the tasks of both sides are kept.
 
 `sync.json` next to it holds the hub's address, the device's token, and the
 list key. Only the owner can read it. Whoever has it can read the list and
-change it.
+change it. While the first device is being added, `sync-new-key` holds the new
+list key, so that trying again works when the hub's answer got lost.
 
 ## Encryption
 

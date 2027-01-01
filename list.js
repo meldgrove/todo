@@ -112,7 +112,7 @@ var TITLES = { inbox: "Inbox", focus: "Focus", upcoming: "Upcoming", anytime: "A
 
 // What is left of the state when the shell loads To Do anew: the list shown, and
 // what was chosen for the typed task (Session.qml).
-var KEPT = ["list", "folded", "describing", "newStart", "newParent", "newDue", "newRepeat", "newStarred"]
+var KEPT = ["list", "folded", "sidebarHidden", "describing", "newStart", "newParent", "newDue", "newRepeat", "newStarred"]
 
 function kept(state) {
   var out = {}
