@@ -83,6 +83,11 @@ async function until(check, message) {
   assert.fail(message)
 }
 
+test("the hub says its version, as the release workflow reads it from the code", async () => {
+  const [, version] = readFileSync(new URL("../src/index.js", import.meta.url), "utf8").match(/^const VERSION = ([0-9]+)$/m)
+  assert.equal(await fetch(`${HUB}/version`).then((r) => r.text()), version)
+})
+
 test("only the setup key or an unused link adds a device", async () => {
   await assert.rejects(joined({ hub: HUB, setupKey: "not-the-setup-key" }), /not right/)
   const a = await first()

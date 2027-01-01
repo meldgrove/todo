@@ -24,6 +24,8 @@ export default {
     if (pathname.startsWith("/api/")) return env.HUB.getByName("hub").fetch(request)
     if (pathname === "/pair") return page("Add a device to To Do", "This page has no code to scan. In To Do on the new device, tap the cloud and paste this page's address. " +
       "To scan a code instead, open To Do on a device that already syncs, click the cloud, then Add a device.")
+    // The release workflow asks before it deploys (.github/workflows/release.yml).
+    if (pathname === "/version") return new Response(String(VERSION), { headers: { "cache-control": "no-store" } })
     if (pathname === "/") return page("To Do hub", "This hub passes encrypted changes between devices. There is nothing to see here.")
     return new Response("Not found", { status: 404 })
   }
