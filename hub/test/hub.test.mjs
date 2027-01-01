@@ -100,7 +100,6 @@ test("only the setup key or an unused link adds a device", async () => {
 })
 
 test("the first device can try again when the hub's answer got lost", async () => {
-  await first()
   const files = newFiles()
   const setup = { hub: HUB, setupKey: SETUP_KEY, name: "First", key: files.newKey() }
   // The hub has the list now, but this device never hears of it.

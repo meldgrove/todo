@@ -60,7 +60,7 @@ class TodoApp : Application() {
     fun editText(failed: () -> Unit, change: (List<Task>) -> List<Task>) = edit(change, failed) { _, _ -> }
 
     /** Adds each line as an item. */
-    fun addItems(id: String, text: String) = edit { it.addItems(id, text, System.currentTimeMillis(), Math.random(), store.list.value.removedItems(id)) }
+    fun addItems(id: String, text: String, failed: () -> Unit) = editText(failed) { it.addItems(id, text, System.currentTimeMillis(), Math.random(), store.list.value.removedItems(id)) }
 
     /** Finishes tasks or opens them again. */
     fun setDone(ids: List<String>, done: Boolean, then: (List<Task>, List<Task>) -> Unit) = edit({ tasks ->

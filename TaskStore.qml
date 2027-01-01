@@ -79,9 +79,9 @@ Item {
   }
 
   // Before a change here: reads what changed in the file and is not in tasks
-  // yet, so saving does not write over it.
+  // yet, so saving does not write over it. Also whether the last save worked.
   function catchUp() {
-    if (settle.running || reading) file.waitForJob()
+    if (settle.running || reading || saving) file.waitForJob()
     if (settle.running) {
       settle.stop()
       read()

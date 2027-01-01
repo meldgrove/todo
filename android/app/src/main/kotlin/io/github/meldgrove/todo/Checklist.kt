@@ -22,8 +22,10 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -46,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import kotlinx.coroutines.launch
 
 /** The checklist of an opened task: its items, each edited in place and dragged by its handle, and a field that adds more. */
 @Composable
@@ -109,7 +112,7 @@ fun Checklist(app: TodoApp, task: Task, modifier: Modifier = Modifier) {
                 )
             }
         }
-        if (items.size < MAX_ITEMS) AddItem(id, first = items.isEmpty(), items.size, Modifier.focusRequester(add)) { app.addItems(id, it) }
+        if (items.size < MAX_ITEMS) AddItem(id, first = items.isEmpty(), items.size, Modifier.focusRequester(add)) { text, failed -> app.addItems(id, text, failed) }
     }
 }
 
@@ -151,15 +154,24 @@ private fun ItemRow(app: TodoApp, task: String, item: Item, onEnter: () -> Unit,
 
 /** Enter adds an item and stays for the next; leaving the field adds it too. Pasted lines are one each. */
 @Composable
-private fun AddItem(task: String, first: Boolean, count: Int, modifier: Modifier, onAdd: (String) -> Unit) {
+private fun AddItem(task: String, first: Boolean, count: Int, modifier: Modifier, onAdd: (String, () -> Unit) -> Unit) {
     var text by remember(task) { mutableStateOf("") }
     var focused by remember { mutableStateOf(false) }
     val view = remember { BringIntoViewRequester() }
+    val scope = rememberCoroutineScope()
     LaunchedEffect(count) { if (focused) view.bringIntoView() }
 
     fun add() {
-        if (text.isNotBlank()) onAdd(text)
+        val new = text
         text = ""
+        // Not saved: back into the field, unless the next one is being typed.
+        // Only after it was shown empty: the field would not notice, and ignore the next Enter.
+        if (new.isNotBlank()) onAdd(new) {
+            scope.launch {
+                repeat(2) { withFrameNanos {} }
+                if (text.isEmpty()) text = new.trim('\n')
+            }
+        }
     }
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { add() }
     DisposableEffect(task) { onDispose { add() } }

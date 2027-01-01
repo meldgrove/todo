@@ -55,8 +55,13 @@ Item {
     for (var name in views) kept[name] = views[name].kept
     return JSON.stringify({ window: window.visible, workspace: goal || workspace, tries: tries, views: kept })
   }
+  // Typing is saved every 300 ms, not only once it pauses.
+  onNowChanged: if (restored) saving.start()
   // Later, so that the window closing with the shell does not count.
-  onNowChanged: if (restored) saving.restart()
+  Connections {
+    target: session.window
+    function onVisibleChanged() { if (session.restored) saving.restart() }
+  }
 
   readonly property bool ready: store !== null && store.ready
   // Later: the store is ready just before it shows the tasks.
@@ -74,12 +79,15 @@ Item {
     try { was = JSON.parse(file.text()) || {} } catch (e) {}
     for (var name in views) if (was.views && was.views[name]) views[name].restore(was.views[name])
     tries = Number(was.tries) || 0
-    if (was.window === true && tries < maxTries) {
-      tries++
-      goal = String(was.workspace || "")
-      window.visible = true
-    }
+    var reopen = was.window === true && tries < maxTries
+    if (reopen) tries++
     restored = true
+    if (!reopen) return
+    // First: showing the window may bring the shell down.
+    save()
+    file.waitForJob()
+    goal = String(was.workspace || "")
+    window.visible = true
     save()
     file.waitForJob()
   }

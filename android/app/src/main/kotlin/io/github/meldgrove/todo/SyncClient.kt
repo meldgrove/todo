@@ -103,10 +103,12 @@ class SyncClient(private val scope: CoroutineScope, private val thread: Coroutin
         newKey = null
         config = new
         refused = false
-        store.update { it.copy(sync = it.sync?.copy(device = new.device) ?: startSync(it.tasks, new.device)) }
+        startList(new)
         disconnect()
         connect()
     }
+
+    private fun startList(config: HubConfig) = store.update { it.copy(sync = it.sync?.copy(device = config.device) ?: startSync(it.tasks, config.device)) }
 
     /** Returns whether the hub knows: without a connection it keeps listing this phone. */
     suspend fun leave(): Boolean = withContext(NonCancellable + thread) {
@@ -132,8 +134,8 @@ class SyncClient(private val scope: CoroutineScope, private val thread: Coroutin
         val config = config ?: return
         if (holders == 0 || socket != null || refused) return
         retry?.cancel()
-        // The state could not be saved when this phone joined.
-        if (store.list.value.sync == null) store.update { it.copy(sync = startSync(it.tasks, config.device)) }
+        // Again, if the state could not be saved when this phone joined.
+        if (startList(config) == Update.FAILED) return tryLater()
         val sync = store.list.value.sync ?: return
         state.value = SyncStatus.CONNECTING
         socket = HubSocket(config, sync.epoch, sync.cursor, this)
